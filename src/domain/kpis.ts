@@ -3,14 +3,18 @@ import { collectionsProgress } from "./overview";
 import { ALL_SLOTS } from "./slots";
 import type { Container, DepotState, Sailing } from "./types";
 
-/** The open container on the earliest sailing that hasn't left yet. */
-export function nextSailing(state: DepotState): { container: Container; sailing: Sailing } | null {
-  const upcoming = state.containers
+/** Containers on sailings that haven't left yet, earliest sailing first. */
+export function upcomingContainers(state: DepotState): { container: Container; sailing: Sailing }[] {
+  return state.containers
     .filter((c) => c.status !== "sailed")
     .map((container) => ({ container, sailing: state.sailings.find((s) => s.id === container.sailingId)! }))
     .filter(({ sailing }) => sailing.sailsAt > state.simTime)
     .sort((a, b) => a.sailing.sailsAt - b.sailing.sailsAt);
-  return upcoming[0] ?? null;
+}
+
+/** The open container on the earliest sailing that hasn't left yet. */
+export function nextSailing(state: DepotState): { container: Container; sailing: Sailing } | null {
+  return upcomingContainers(state)[0] ?? null;
 }
 
 export interface Kpis {

@@ -29,3 +29,8 @@ export const ALL_SLOTS: readonly RackSlot[] = [
     bay: q + 1,
   })),
 ];
+
+const SLOTS_BY_ID = new Map(ALL_SLOTS.map((s) => [s.id, s]));
+
+/** The slot with this id, or undefined if there is none. */
+export const slotById = (id: string): RackSlot | undefined => SLOTS_BY_ID.get(id);

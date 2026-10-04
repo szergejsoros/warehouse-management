@@ -3,6 +3,7 @@ import { createStore } from "zustand/vanilla";
 import { generateSeed } from "@/data/seed";
 import { advance, type SimEvent } from "@/domain/sim";
 import type { DepotState } from "@/domain/types";
+import type { VaultColourMode } from "@/domain/warehouse";
 
 /** Bump the version when `DepotState` changes shape; older saves are re-seeded. */
 const STORAGE_VERSION = 1;
@@ -17,9 +18,12 @@ export type SimSpeed = (typeof SIM_SPEEDS)[number];
 
 export interface DepotStore {
   depot: DepotState;
-  ui: { activePreset: Preset };
+  ui: { activePreset: Preset; selectedVaultId: string | null; vaultColourMode: VaultColourMode };
   clock: { playing: boolean; speed: SimSpeed };
   setPreset: (preset: Preset) => void;
+  /** The vault clicked in 3D, whose job card is open; null closes it. */
+  selectVault: (vaultId: string | null) => void;
+  setVaultColourMode: (mode: VaultColourMode) => void;
   play: () => void;
   pause: () => void;
   setSpeed: (speed: SimSpeed) => void;
@@ -32,6 +36,7 @@ export interface DepotStore {
 export type DepotStoreApi = ReturnType<typeof createDepotStore>;
 
 const INITIAL_CLOCK: DepotStore["clock"] = { playing: false, speed: 1 };
+const INITIAL_UI: DepotStore["ui"] = { activePreset: "overview", selectedVaultId: null, vaultColourMode: "status" };
 
 /** What is saved: the depot, and the clock speed. The clock always reopens paused. */
 type Persisted = { depot: DepotState; clock: { speed: SimSpeed } };
@@ -45,9 +50,19 @@ export function createDepotStore(storage: StateStorage) {
     persist(
       (set, get) => ({
         depot: generateSeed(),
-        ui: { activePreset: "overview" },
+        ui: INITIAL_UI,
         clock: INITIAL_CLOCK,
-        setPreset: (preset) => set({ ui: { activePreset: preset } }),
+        // The job card lives in the Warehouse preset; leaving it closes the card and its highlight.
+        setPreset: (preset) =>
+          set((s) => ({
+            ui: {
+              ...s.ui,
+              activePreset: preset,
+              selectedVaultId: preset === "warehouse" ? s.ui.selectedVaultId : null,
+            },
+          })),
+        selectVault: (vaultId) => set((s) => ({ ui: { ...s.ui, selectedVaultId: vaultId } })),
+        setVaultColourMode: (mode) => set((s) => ({ ui: { ...s.ui, vaultColourMode: mode } })),
         play: () => set((s) => ({ clock: { ...s.clock, playing: true } })),
         pause: () => set((s) => ({ clock: { ...s.clock, playing: false } })),
         setSpeed: (speed) => set((s) => ({ clock: { ...s.clock, speed } })),
@@ -57,7 +72,8 @@ export function createDepotStore(storage: StateStorage) {
           return events;
         },
         skipDay: () => get().advanceClock(24 * 60),
-        resetDemo: () => set({ depot: generateSeed(), clock: INITIAL_CLOCK }),
+        resetDemo: () =>
+          set((s) => ({ depot: generateSeed(), clock: INITIAL_CLOCK, ui: { ...s.ui, selectedVaultId: null } })),
       }),
       {
         name: STORAGE_KEY,

@@ -4,10 +4,9 @@ import { useMemo } from "react";
 import { deriveKpis } from "@/domain/kpis";
 import { collectionsProgress, storageSummary } from "@/domain/overview";
 import { useDepot } from "@/store/provider";
+import { plural } from "../format";
 import { Card, CardRow, CardTitle } from "../primitives/Card";
 import { HatchProgress } from "../primitives/HatchProgress";
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** Vault occupancy, with what is waiting at the dock, allocated, or in quarantine. */
 export function StorageCard() {

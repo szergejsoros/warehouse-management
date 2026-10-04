@@ -68,6 +68,43 @@ describe("depot store", () => {
   });
 });
 
+describe("warehouse view", () => {
+  it("opens with nothing selected and vaults coloured by status", async () => {
+    const store = await openApp(fakeLocalStorage());
+    expect(store.getState().ui).toMatchObject({ selectedVaultId: null, vaultColourMode: "status" });
+  });
+
+  it("selects a clicked vault and clears it again", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().selectVault("GRX-24050-V1");
+    expect(store.getState().ui.selectedVaultId).toBe("GRX-24050-V1");
+    store.getState().selectVault(null);
+    expect(store.getState().ui.selectedVaultId).toBeNull();
+  });
+
+  it("toggles the vault colour mode", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().setVaultColourMode("sailing");
+    expect(store.getState().ui.vaultColourMode).toBe("sailing");
+  });
+
+  it("keeps the colour mode but closes the job card when the camera leaves the warehouse", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().setPreset("warehouse");
+    store.getState().selectVault("GRX-24050-V1");
+    store.getState().setVaultColourMode("sailing");
+    store.getState().setPreset("overview");
+    expect(store.getState().ui).toEqual({ activePreset: "overview", selectedVaultId: null, vaultColourMode: "sailing" });
+  });
+
+  it("drops the selection on Reset demo", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().selectVault("GRX-24050-V1");
+    store.getState().resetDemo();
+    expect(store.getState().ui.selectedVaultId).toBeNull();
+  });
+});
+
 describe("sim clock", () => {
   it("moves sim time forward and hands back the events it passed", async () => {
     const store = await openApp(fakeLocalStorage());
