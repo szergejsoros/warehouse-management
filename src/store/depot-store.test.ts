@@ -68,6 +68,53 @@ describe("depot store", () => {
   });
 });
 
+describe("sim clock", () => {
+  it("moves sim time forward and hands back the events it passed", async () => {
+    const store = await openApp(fakeLocalStorage());
+    const events = store.getState().advanceClock(60);
+    expect(store.getState().depot.simTime).toBe(Date.UTC(2026, 9, 5, 8, 0));
+    expect(events.map((e) => e.type)).toEqual(["collection-start", "collection-start"]);
+  });
+
+  it("jumps 24 hours on +1 day", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().skipDay();
+    expect(store.getState().depot.simTime).toBe(Date.UTC(2026, 9, 6, 7, 0));
+  });
+
+  it("starts paused at 1×, and play/pause and speed controls take effect", async () => {
+    const store = await openApp(fakeLocalStorage());
+    expect(store.getState().clock).toEqual({ playing: false, speed: 1 });
+    store.getState().setSpeed(60);
+    store.getState().play();
+    expect(store.getState().clock).toEqual({ playing: true, speed: 60 });
+    store.getState().pause();
+    expect(store.getState().clock.playing).toBe(false);
+  });
+
+  it("keeps sim time and speed across a refresh, but comes back paused", async () => {
+    const local = fakeLocalStorage();
+    const store = await openApp(local);
+    store.getState().setSpeed(10);
+    store.getState().play();
+    store.getState().advanceClock(90);
+
+    const reopened = await openApp(local);
+    expect(reopened.getState().depot.simTime).toBe(Date.UTC(2026, 9, 5, 8, 30));
+    expect(reopened.getState().clock).toEqual({ playing: false, speed: 10 });
+  });
+
+  it("restores Mon 5 Oct 07:00 on Reset demo and stops the clock", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().setSpeed(60);
+    store.getState().play();
+    store.getState().skipDay();
+    store.getState().resetDemo();
+    expect(store.getState().depot.simTime).toBe(Date.UTC(2026, 9, 5, 7, 0));
+    expect(store.getState().clock).toEqual({ playing: false, speed: 1 });
+  });
+});
+
 describe("storage failures", () => {
   it("runs in memory when localStorage cannot even be accessed", async () => {
     const store = await openApp(

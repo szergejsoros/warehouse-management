@@ -8,6 +8,15 @@ const timeFormat = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "
 /** "Mon 5 Oct" */
 export const formatSimDay = (t: SimTime) => dayFormat.format(t).replace(",", "");
 
+const dateFormat = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const numberFormat = new Intl.NumberFormat("en-GB", { maximumFractionDigits: 1 });
+
+/** "5 Oct" */
+export const formatSimDate = (t: SimTime) => dateFormat.format(t);
+
+/** "26,500", "43.7" */
+export const formatNumber = (n: number) => numberFormat.format(n);
+
 /** "07:00" */
 export const formatSimTime = (t: SimTime) => timeFormat.format(t);
 

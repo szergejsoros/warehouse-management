@@ -73,7 +73,7 @@ function KpiChip({
 }) {
   return (
     <Card className="flex shrink-0 items-center gap-2 px-2.5">
-      <span className="flex size-7 items-center justify-center rounded-lg bg-canvas/80 text-ink">
+      <span className="hidden size-7 items-center justify-center rounded-lg bg-canvas/80 text-ink 2xl:flex">
         <Icon size={16} />
       </span>
       <span className="flex flex-col leading-tight">
@@ -99,7 +99,7 @@ function SearchBox() {
   }, []);
 
   return (
-    <Card className="flex min-w-28 flex-1 items-center gap-2 px-3.5 focus-within:ring-2 focus-within:ring-accent/40">
+    <Card className="flex min-w-24 flex-1 items-center gap-2 px-3.5 focus-within:ring-2 focus-within:ring-accent/40">
       <Search size={17} className="shrink-0 text-muted" />
       <input
         ref={input}
@@ -116,11 +116,12 @@ function SearchBox() {
 function Profile() {
   const site = useDepot((s) => s.depot.site);
   return (
-    <Card className="flex shrink-0 items-center gap-2.5 pr-4 pl-2">
+    <Card className="flex shrink-0 items-center gap-2.5 px-2 2xl:pr-4" title={`Ops Manager · ${site.code} ${site.name}`}>
       <span className="flex size-9 items-center justify-center rounded-full bg-accent-soft text-xs font-bold text-accent">
         OM
       </span>
-      <span className="flex flex-col leading-tight">
+      {/* Below 2xl only the avatar shows, to leave room for the sim clock controls. */}
+      <span className="hidden flex-col leading-tight 2xl:flex">
         <span className="text-[11px] whitespace-nowrap text-muted">
           {site.code} {site.name}
         </span>
