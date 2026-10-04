@@ -117,7 +117,8 @@ describe("deriveAlerts ordering", () => {
     const grxu401 = seed.containers.find((c) => c.id === "GRXU-401")!;
     const cutoff = seed.sailings.find((s) => s.id === grxu401.sailingId)!.cutoffAt;
     const alerts = deriveAlerts({ ...seed, simTime: cutoff - 24 * HOUR });
-    expect(alerts.map((a) => a.type)).toEqual(["damage", "cutoff-approaching", "long-storage"]);
+    // The seed's double-booked T3 is critical and raised now, so it leads.
+    expect(alerts.map((a) => a.type)).toEqual(["scheduling-conflict", "damage", "cutoff-approaching", "long-storage"]);
   });
 });
 

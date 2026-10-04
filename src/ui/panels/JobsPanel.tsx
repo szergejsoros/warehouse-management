@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, Crosshair, X } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, Crosshair } from "lucide-react";
 import { useMemo, useState } from "react";
 import { jobDetail, listJobs, LONG_STORAGE_DAYS, type JobListQuery, type JobSortKey, type StepperStep } from "@/domain/jobs";
 import { JOB_STAGES, jobsByStage } from "@/domain/overview";
@@ -8,44 +8,19 @@ import { locateJob } from "@/domain/search";
 import { CONTAINER_STATUS_LABEL, JOB_STATUS_LABEL, type JobStatus } from "@/domain/types";
 import { useDepot } from "@/store/provider";
 import { formatNumber, formatSimDay, formatSimTime, plural } from "../format";
+import { CloseButton, Sheet } from "../primitives/Sheet";
 import { STAGE_COLOR, StatusPill } from "../primitives/StatusPill";
 
-/**
- * The Jobs panel (PRD §5.1): a frosted-glass sheet over ~85% of the screen,
- * with the scene blurred behind it. Shows the job list, or one job's detail.
- * Esc (handled by the Sidebar, which owns the panels) or a click on the blurred scene closes it.
- */
+/** The Jobs panel (PRD §5.1): the job list, or one job's detail. */
 export function JobsPanel() {
   const open = useDepot((s) => s.ui.panel === "jobs");
   const openJobRef = useDepot((s) => s.ui.openJobRef);
-  const closePanel = useDepot((s) => s.closePanel);
   if (!open) return null;
 
   return (
-    <>
-      <div aria-hidden className="absolute inset-0 z-20 bg-canvas/20 backdrop-blur-[6px]" onClick={closePanel} />
-      <section
-        role="dialog"
-        aria-label={openJobRef ? `Job ${openJobRef}` : "Jobs"}
-        className="absolute top-24 right-4 bottom-4 left-[84px] z-20 flex flex-col overflow-hidden rounded-3xl border border-white/70 bg-white/60 shadow-card backdrop-blur-xl"
-      >
-        {openJobRef ? <JobDetailView jobRef={openJobRef} /> : <JobList />}
-      </section>
-    </>
-  );
-}
-
-function CloseButton() {
-  const closePanel = useDepot((s) => s.closePanel);
-  return (
-    <button
-      type="button"
-      onClick={closePanel}
-      aria-label="Close panel"
-      className="rounded-xl p-2 text-muted hover:bg-canvas hover:text-ink"
-    >
-      <X size={18} />
-    </button>
+    <Sheet label={openJobRef ? `Job ${openJobRef}` : "Jobs"}>
+      {openJobRef ? <JobDetailView jobRef={openJobRef} /> : <JobList />}
+    </Sheet>
   );
 }
 

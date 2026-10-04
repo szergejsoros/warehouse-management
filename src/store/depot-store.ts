@@ -1,9 +1,11 @@
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 import { generateSeed } from "@/data/seed";
+import type { AlertTarget } from "@/domain/alerts";
+import { assignTruck, scheduleCollection, unscheduleCollection } from "@/domain/scheduling";
 import type { SearchTarget } from "@/domain/search";
 import { advance, type SimEvent } from "@/domain/sim";
-import type { DepotState } from "@/domain/types";
+import type { CrewId, DepotState, SimTime, TruckId } from "@/domain/types";
 import type { VaultColourMode } from "@/domain/warehouse";
 
 /** Bump the version when `DepotState` changes shape; older saves are re-seeded. */
@@ -45,12 +47,21 @@ export interface DepotStore {
   closePanel: () => void;
   /** Opens a job's detail in the Jobs panel; null goes back to the job list. */
   openJob: (ref: string | null) => void;
-  /** Takes the user to a picked search result: flies the camera there, or opens the job if it has no place in 3D. */
-  goTo: (target: SearchTarget) => void;
+  /**
+   * Takes the user to a picked search result or alert: flies the camera there,
+   * opens the job if it has no place in 3D, or opens the crew board.
+   */
+  goTo: (target: AlertTarget) => void;
   /** The vault clicked in 3D, whose job card is open (in the Warehouse view); null closes it. */
   selectVault: (vaultId: string | null) => void;
   setVaultColourMode: (mode: VaultColourMode) => void;
   setZoom: (zoom: number) => void;
+  /** Crew board (PRD §6.1): drops a job on a crew's day (midnight); false if it can't go there. */
+  scheduleCollection: (jobRef: string, crewId: CrewId, day: SimTime) => boolean;
+  /** Takes a job off the crew board, back to the tray. */
+  unscheduleCollection: (jobRef: string) => boolean;
+  /** Puts a scheduled collection on another truck; false once it has started. */
+  assignTruck: (jobRef: string, truckId: TruckId) => boolean;
   play: () => void;
   pause: () => void;
   setSpeed: (speed: SimSpeed) => void;
@@ -83,58 +94,74 @@ type Persisted = { depot: DepotState; clock: { speed: SimSpeed } };
 export function createDepotStore(storage: StateStorage) {
   return createStore<DepotStore>()(
     persist(
-      (set, get) => ({
-        depot: generateSeed(),
-        ui: INITIAL_UI,
-        clock: INITIAL_CLOCK,
-        // The job card lives in the Warehouse preset; leaving it closes the card and its highlight.
-        setPreset: (preset) =>
-          set((s) => ({
-            ui: {
-              ...s.ui,
-              activePreset: preset,
-              panel: null,
-              selectedVaultId: preset === "warehouse" ? s.ui.selectedVaultId : null,
-              flyTo: null,
-            },
-          })),
-        openPanel: (panel) => set((s) => ({ ui: { ...s.ui, panel, openJobRef: null } })),
-        closePanel: () => set((s) => ({ ui: { ...s.ui, panel: null, openJobRef: null } })),
-        openJob: (ref) => set((s) => ({ ui: { ...s.ui, panel: "jobs", openJobRef: ref } })),
-        goTo: (target) => {
-          const { setPreset, openJob } = get();
-          switch (target.kind) {
-            case "job":
-              return openJob(target.jobRef);
-            case "sea":
-              return setPreset("sea");
-            case "vaults":
-              setPreset("warehouse");
-              return set((s) => ({ ui: { ...s.ui, selectedVaultId: target.vaultId, flyTo: { target } } }));
-            case "container":
-              setPreset("load-planner");
-              return set((s) => ({ ui: { ...s.ui, flyTo: { target } } }));
+      (set, get) => {
+        /** Applies a depot rule; one that refuses (e.g. a collection that has started) leaves the depot as it was. */
+        const edit = (rule: (depot: DepotState) => DepotState) => {
+          try {
+            set({ depot: rule(get().depot) });
+            return true;
+          } catch {
+            return false;
           }
-        },
-        // Already in the Warehouse view, a click keeps the camera where it is, even on a search result.
-        selectVault: (vaultId) => {
-          if (vaultId && get().ui.activePreset !== "warehouse") get().setPreset("warehouse");
-          set((s) => ({ ui: { ...s.ui, selectedVaultId: vaultId } }));
-        },
-        setVaultColourMode: (mode) => set((s) => ({ ui: { ...s.ui, vaultColourMode: mode } })),
-        setZoom: (zoom) => set((s) => ({ ui: { ...s.ui, zoom: Math.min(1, Math.max(0, zoom)) } })),
-        play: () => set((s) => ({ clock: { ...s.clock, playing: true } })),
-        pause: () => set((s) => ({ clock: { ...s.clock, playing: false } })),
-        setSpeed: (speed) => set((s) => ({ clock: { ...s.clock, speed } })),
-        advanceClock: (minutes) => {
-          const { state, events } = advance(get().depot, minutes);
-          set({ depot: state });
-          return events;
-        },
-        skipDay: () => get().advanceClock(24 * 60),
-        resetDemo: () =>
-          set((s) => ({ depot: generateSeed(), clock: INITIAL_CLOCK, ui: { ...s.ui, selectedVaultId: null } })),
-      }),
+        };
+        return {
+          depot: generateSeed(),
+          ui: INITIAL_UI,
+          clock: INITIAL_CLOCK,
+          // The job card lives in the Warehouse preset; leaving it closes the card and its highlight.
+          setPreset: (preset) =>
+            set((s) => ({
+              ui: {
+                ...s.ui,
+                activePreset: preset,
+                panel: null,
+                selectedVaultId: preset === "warehouse" ? s.ui.selectedVaultId : null,
+                flyTo: null,
+              },
+            })),
+          openPanel: (panel) => set((s) => ({ ui: { ...s.ui, panel, openJobRef: null } })),
+          closePanel: () => set((s) => ({ ui: { ...s.ui, panel: null, openJobRef: null } })),
+          openJob: (ref) => set((s) => ({ ui: { ...s.ui, panel: "jobs", openJobRef: ref } })),
+          goTo: (target) => {
+            const { setPreset, openJob } = get();
+            switch (target.kind) {
+              case "job":
+                return openJob(target.jobRef);
+              case "crew-board":
+                return get().openPanel("crews");
+              case "sea":
+                return setPreset("sea");
+              case "vaults":
+                setPreset("warehouse");
+                return set((s) => ({ ui: { ...s.ui, selectedVaultId: target.vaultId, flyTo: { target } } }));
+              case "container":
+                setPreset("load-planner");
+                return set((s) => ({ ui: { ...s.ui, flyTo: { target } } }));
+            }
+          },
+          // Already in the Warehouse view, a click keeps the camera where it is, even on a search result.
+          selectVault: (vaultId) => {
+            if (vaultId && get().ui.activePreset !== "warehouse") get().setPreset("warehouse");
+            set((s) => ({ ui: { ...s.ui, selectedVaultId: vaultId } }));
+          },
+          setVaultColourMode: (mode) => set((s) => ({ ui: { ...s.ui, vaultColourMode: mode } })),
+          setZoom: (zoom) => set((s) => ({ ui: { ...s.ui, zoom: Math.min(1, Math.max(0, zoom)) } })),
+          scheduleCollection: (jobRef, crewId, day) => edit((d) => scheduleCollection(d, jobRef, crewId, day)),
+          unscheduleCollection: (jobRef) => edit((d) => unscheduleCollection(d, jobRef)),
+          assignTruck: (jobRef, truckId) => edit((d) => assignTruck(d, jobRef, truckId)),
+          play: () => set((s) => ({ clock: { ...s.clock, playing: true } })),
+          pause: () => set((s) => ({ clock: { ...s.clock, playing: false } })),
+          setSpeed: (speed) => set((s) => ({ clock: { ...s.clock, speed } })),
+          advanceClock: (minutes) => {
+            const { state, events } = advance(get().depot, minutes);
+            set({ depot: state });
+            return events;
+          },
+          skipDay: () => get().advanceClock(24 * 60),
+          resetDemo: () =>
+            set((s) => ({ depot: generateSeed(), clock: INITIAL_CLOCK, ui: { ...s.ui, selectedVaultId: null } })),
+        };
+      },
       {
         name: STORAGE_KEY,
         version: STORAGE_VERSION,

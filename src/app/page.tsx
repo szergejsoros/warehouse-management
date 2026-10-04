@@ -5,6 +5,7 @@ import { OverviewCards } from "@/ui/cards/OverviewCards";
 import { SeaCards } from "@/ui/cards/SeaCards";
 import { WarehouseCards } from "@/ui/cards/WarehouseCards";
 import { YardCards } from "@/ui/cards/YardCards";
+import { CrewBoardPanel } from "@/ui/panels/CrewBoardPanel";
 import { JobsPanel } from "@/ui/panels/JobsPanel";
 import { Sidebar } from "@/ui/Sidebar";
 import { TopBar } from "@/ui/TopBar";
@@ -24,6 +25,7 @@ export default function Home() {
         <YardCards />
         <LoadPlannerCards />
         <SeaCards />
+        <CrewBoardPanel />
         <JobsPanel />
         <ZoomControl />
       </main>

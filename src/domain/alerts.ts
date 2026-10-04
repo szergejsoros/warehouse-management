@@ -1,4 +1,5 @@
 import { fillStats } from "./consolidation";
+import { findConflicts, type Conflict } from "./scheduling";
 import { locateContainer, locateJob, type SearchTarget } from "./search";
 import { DAY, HOUR } from "./time";
 import type { Alert, DepotState, JobStatus } from "./types";
@@ -62,15 +63,44 @@ function damageAlerts(state: DepotState): Alert[] {
     }));
 }
 
+const schedulingAlertId = (conflict: Conflict) => `scheduling-conflict:${conflict.id}`;
+
+/** The scheduling conflict a "Scheduling conflict" alert was raised for. */
+export const conflictOf = (state: DepotState, alert: Alert): Conflict | undefined =>
+  findConflicts(state).find((c) => schedulingAlertId(c) === alert.id);
+
+/** Scheduling conflicts among upcoming collections; a double-booking is critical. */
+function schedulingAlerts(state: DepotState): Alert[] {
+  return findConflicts(state).map((c) => ({
+    id: schedulingAlertId(c),
+    type: "scheduling-conflict",
+    severity: c.kind === "truck-double-booked" || c.kind === "crew-double-booked" ? "critical" : "warning",
+    target:
+      c.kind === "crew-double-booked" || c.kind === "crew-incomplete"
+        ? { kind: "crew", id: c.crewId }
+        : c.kind === "truck-double-booked"
+          ? { kind: "truck", id: c.truckId }
+          : { kind: "job", id: c.jobRefs[0] },
+    createdAt: state.simTime,
+  }));
+}
+
 /** The alerts active at the current sim time (PRD §6.5): critical ones first, then the most recent. */
 export function deriveAlerts(state: DepotState): Alert[] {
-  return [...cutoffAlerts(state), ...longStorageAlerts(state), ...damageAlerts(state)].sort(
+  return [...cutoffAlerts(state), ...schedulingAlerts(state), ...longStorageAlerts(state), ...damageAlerts(state)].sort(
     (a, b) => Number(b.severity === "critical") - Number(a.severity === "critical") || b.createdAt - a.createdAt,
   );
 }
 
-/** Where clicking an alert takes the user: the camera flies to its job's vaults or its container (PRD §6.5). */
-export function locateAlert(state: DepotState, alert: Alert): SearchTarget {
+/** Where an alert can take the user: a place in the 3D world, or the crew board. */
+export type AlertTarget = SearchTarget | { kind: "crew-board" };
+
+/**
+ * Where clicking an alert takes the user (PRD §6.5): the camera flies to its job's
+ * vaults or its container; a scheduling conflict opens the crew board.
+ */
+export function locateAlert(state: DepotState, alert: Alert): AlertTarget {
+  if (alert.type === "scheduling-conflict") return { kind: "crew-board" };
   const { kind, id } = alert.target;
   switch (kind) {
     case "job":

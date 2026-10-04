@@ -2,12 +2,13 @@
 
 import { TriangleAlert } from "lucide-react";
 import { useMemo } from "react";
-import { deriveAlerts, locateAlert } from "@/domain/alerts";
+import { conflictOf, deriveAlerts, locateAlert } from "@/domain/alerts";
 import { fillStats } from "@/domain/consolidation";
+import { conflictMessage } from "@/domain/scheduling";
 import { DAY } from "@/domain/time";
 import { ALERT_TYPE_LABEL, type Alert, type DepotState } from "@/domain/types";
 import { useDepot } from "@/store/provider";
-import { formatCountdown } from "../format";
+import { formatCountdown, formatSimDay } from "../format";
 import { Card, CardTitle } from "../primitives/Card";
 
 /** The alerts active now, recomputed whenever the depot changes. */
@@ -25,6 +26,12 @@ function alertDetail(state: DepotState, alert: Alert): string {
       const { cutoffAt } = state.sailings.find((s) => s.id === container.sailingId)!;
       const fill = Math.round(fillStats(state, container.id).fillPct);
       return `${fill}% full · cut-off in ${formatCountdown(cutoffAt - state.simTime)}`;
+    }
+    case "scheduling-conflict": {
+      const conflict = conflictOf(state, alert);
+      if (!conflict) return "";
+      const first = state.jobs.find((j) => j.ref === conflict.jobRefs[0])!;
+      return `${conflictMessage(state, conflict)} · ${formatSimDay(first.collection!.start)}`;
     }
     case "long-storage":
       return `${job?.customer} · ${Math.floor((state.simTime - job!.receivedAt!) / DAY)} days`;
