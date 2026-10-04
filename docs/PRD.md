@@ -53,6 +53,7 @@ After Sailed, jobs appear only in sea tracking.
 - **Sim start:** Monday 5 Oct 2026, 07:00. Depot **LDN-01, Park Royal**.
 - **In store:** ~287 of 400 vaults occupied, which works out to ~95 jobs in store at an average of 3 vaults each.
 - **Collections:** 14 scheduled this week across crews A–E. One truck is deliberately double-booked so the conflict alert appears.
+- **Inbound at dock:** 2 jobs already Collected and waiting to be received, so receiving can be demoed immediately. They are not counted in the 287.
 - **Next sailing:** cut-off Wed 7 Oct 13:00 (2d 6h away), sails Sat 10 Oct. **GRXU-401** (40HC) is **78%** full.
 - **Following sailing:** cut-off Wed 14 Oct, sails Sat 17 Oct. **GRXU-402** (40HC) is **31%** full.
 - **On the water:** ~6 previously sailed containers spread along the route.
