@@ -1,9 +1,13 @@
 import { Scene } from "@/scene/Scene";
 import { IsoPlaceholder } from "@/ui/background/IsoPlaceholder";
+import { LoadPlannerCards } from "@/ui/cards/LoadPlannerCards";
 import { OverviewCards } from "@/ui/cards/OverviewCards";
+import { SeaCards } from "@/ui/cards/SeaCards";
 import { WarehouseCards } from "@/ui/cards/WarehouseCards";
+import { YardCards } from "@/ui/cards/YardCards";
 import { Sidebar } from "@/ui/Sidebar";
 import { TopBar } from "@/ui/TopBar";
+import { ZoomControl } from "@/ui/ZoomControl";
 import { DepotStoreProvider } from "@/store/provider";
 
 export default function Home() {
@@ -16,6 +20,10 @@ export default function Home() {
         <Sidebar />
         <OverviewCards />
         <WarehouseCards />
+        <YardCards />
+        <LoadPlannerCards />
+        <SeaCards />
+        <ZoomControl />
       </main>
     </DepotStoreProvider>
   );

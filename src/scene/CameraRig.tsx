@@ -2,40 +2,45 @@
 
 import { CameraControls } from "@react-three/drei";
 import { useEffect, useRef } from "react";
-import type { Preset } from "@/store/depot-store";
+import { Spherical } from "three";
 import { useDepot } from "@/store/provider";
-import type { Vec3 } from "./layout";
+import { CAMERA_DISTANCE, distanceToZoom, viewFor, zoomToDistance } from "./views";
 
-interface View {
-  position: Vec3;
-  target: Vec3;
-}
+/** Zoom changes smaller than this are the rig hearing its own echo, not a request. */
+const ZOOM_EPSILON = 0.002;
 
-/** Where each sidebar preset puts the camera. Views looking at the yard, bay and sea arrive with #4. */
-export const OVERVIEW_VIEW: View = { position: [92, 70, 82], target: [32, 0, 24] };
+const spherical = new Spherical();
+/** Where the camera is heading, not where it is mid-flight, so a click during a flight steps from its destination. */
+const destinationZoom = (controls: CameraControls) => distanceToZoom(controls.getSpherical(spherical, true).radius);
 
-const VIEWS: Partial<Record<Preset, View>> = {
-  overview: OVERVIEW_VIEW,
-  warehouse: { position: [52, 36, 56], target: [20, 0, 14] },
-};
-
-/** Panels open over the scene and leave the camera where it is (PRD §5.1). */
-const viewFor = (preset: Preset): View | null =>
-  preset === "crews" || preset === "jobs" ? null : (VIEWS[preset] ?? OVERVIEW_VIEW);
-
-/** Orbit/pan/zoom controls that fly smoothly to the active sidebar preset. */
+/**
+ * Orbit/pan/zoom controls that fly smoothly to the active sidebar preset, and
+ * keep the store's zoom level and the camera distance in step both ways: the
+ * HUD slider dollies the camera, and wheel zooms and preset flights move the slider.
+ */
 export function CameraRig() {
   const ref = useRef<CameraControls>(null);
   const preset = useDepot((s) => s.ui.activePreset);
+  const zoom = useDepot((s) => s.ui.zoom);
+  const setZoom = useDepot((s) => s.setZoom);
   const placed = useRef(false);
 
   useEffect(() => {
+    const controls = ref.current;
     const view = viewFor(preset);
-    if (!view || !ref.current) return;
+    if (!view || !controls) return;
     // Jump on first mount; fly on every change after that.
-    void ref.current.setLookAt(...view.position, ...view.target, placed.current);
+    void controls.setLookAt(...view.position, ...view.target, placed.current);
     placed.current = true;
-  }, [preset]);
+    setZoom(destinationZoom(controls));
+  }, [preset, setZoom]);
+
+  useEffect(() => {
+    const controls = ref.current;
+    // Null until the first placement reports in, so mounting never dollies away from the preset's framing.
+    if (!controls || zoom === null || Math.abs(destinationZoom(controls) - zoom) < ZOOM_EPSILON) return;
+    void controls.dollyTo(zoomToDistance(zoom), true);
+  }, [zoom]);
 
   return (
     <CameraControls
@@ -43,9 +48,13 @@ export function CameraRig() {
       makeDefault
       smoothTime={0.7}
       draggingSmoothTime={0.12}
-      minDistance={8}
-      maxDistance={170}
+      minDistance={CAMERA_DISTANCE.min}
+      maxDistance={CAMERA_DISTANCE.max}
       maxPolarAngle={Math.PI * 0.42}
+      onChange={() => {
+        const next = destinationZoom(ref.current!);
+        if (zoom === null || Math.abs(next - zoom) >= ZOOM_EPSILON) setZoom(next);
+      }}
     />
   );
 }

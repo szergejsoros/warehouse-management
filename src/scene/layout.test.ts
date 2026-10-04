@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { ALL_SLOTS, quarantineSlotId, rackSlotId } from "@/domain/slots";
-import { DEPOT, VAULT_SIZE, slotPosition } from "./layout";
+import {
+  CONTAINER,
+  CONTAINER_SPOTS,
+  containerFootprint,
+  containerVaultPosition,
+  DEPOT,
+  DOCKS,
+  GATE,
+  PARKING,
+  SITE,
+  TREES,
+  VAULT_SIZE,
+  slotPosition,
+} from "./layout";
 
 const positions = ALL_SLOTS.map((s) => ({ id: s.id, p: slotPosition(s.id) }));
 
@@ -50,4 +63,67 @@ describe("slotPosition", () => {
   it("rejects an unknown slot id", () => {
     expect(() => slotPosition("Z-99-9")).toThrow();
   });
+});
+
+describe("yard and container bay layout", () => {
+  type Rect = { name: string; x0: number; z0: number; x1: number; z1: number };
+  const rects: Rect[] = footprints();
+
+  it("keeps the depot, docks, parked trucks, container spots, gate and trees on the site plate", () => {
+    for (const r of rects) {
+      expect(r.x0, r.name).toBeGreaterThanOrEqual(SITE.x0);
+      expect(r.x1, r.name).toBeLessThanOrEqual(SITE.x1);
+      expect(r.z0, r.name).toBeGreaterThanOrEqual(SITE.z0);
+      expect(r.z1, r.name).toBeLessThanOrEqual(SITE.z1);
+    }
+  });
+
+  it("never stands two of them on the same ground", () => {
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const [a, b] = [rects[i], rects[j]];
+        const overlap = a.x0 < b.x1 && b.x0 < a.x1 && a.z0 < b.z1 && b.z0 < a.z1;
+        if (overlap) throw new Error(`${a.name} overlaps ${b.name}`);
+      }
+    }
+  });
+
+  it("puts both loading docks against the depot's yard-side wall", () => {
+    expect(DOCKS).toHaveLength(2);
+    for (const dock of DOCKS) {
+      expect(dock.x0).toBeCloseTo(DEPOT.width + DEPOT.wallThickness);
+      expect(dock.z0).toBeGreaterThan(0);
+      expect(dock.z1).toBeLessThan(DEPOT.depth);
+    }
+  });
+
+  it("stands a container's 8 vault positions in a row inside it, without overlap", () => {
+    for (let spot = 0; spot < CONTAINER_SPOTS.length; spot++) {
+      const { x0, z0, x1, z1 } = containerFootprint(spot);
+      const centres = Array.from({ length: 8 }, (_, i) => containerVaultPosition(spot, i + 1));
+      for (const [x, y, z] of centres) {
+        expect(x - VAULT_SIZE.depth / 2).toBeGreaterThan(x0);
+        expect(x + VAULT_SIZE.depth / 2).toBeLessThan(x1);
+        expect(z - VAULT_SIZE.width / 2).toBeGreaterThan(z0);
+        expect(z + VAULT_SIZE.width / 2).toBeLessThan(z1);
+        expect(y - VAULT_SIZE.height / 2).toBeGreaterThanOrEqual(0);
+        expect(y + VAULT_SIZE.height / 2).toBeLessThan(CONTAINER.height);
+      }
+      for (let i = 1; i < centres.length; i++) {
+        expect(centres[i][0] - centres[i - 1][0]).toBeGreaterThanOrEqual(VAULT_SIZE.depth);
+      }
+    }
+  });
+
+  function footprints(): Rect[] {
+    const t = DEPOT.wallThickness;
+    return [
+      { name: "depot", x0: -t, z0: -t, x1: DEPOT.width + t, z1: DEPOT.depth + t },
+      ...DOCKS.map((d, i) => ({ name: `dock ${i + 1}`, ...d })),
+      ...PARKING.map((p, i) => ({ name: `parking ${i + 1}`, ...p })),
+      ...CONTAINER_SPOTS.map((_, i) => ({ name: `container spot ${i + 1}`, ...containerFootprint(i) })),
+      { name: "gate", ...GATE },
+      ...TREES.map(([x, z], i) => ({ name: `tree ${i + 1}`, x0: x - 1.5, z0: z - 1.5, x1: x + 1.5, z1: z + 1.5 })),
+    ];
+  }
 });

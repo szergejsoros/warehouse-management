@@ -94,7 +94,7 @@ describe("warehouse view", () => {
     store.getState().selectVault("GRX-24050-V1");
     store.getState().setVaultColourMode("sailing");
     store.getState().setPreset("overview");
-    expect(store.getState().ui).toEqual({ activePreset: "overview", selectedVaultId: null, vaultColourMode: "sailing" });
+    expect(store.getState().ui).toMatchObject({ activePreset: "overview", selectedVaultId: null, vaultColourMode: "sailing" });
   });
 
   it("drops the selection on Reset demo", async () => {
@@ -186,5 +186,23 @@ describe("storage failures", () => {
     const local = fakeLocalStorage();
     local.setItem(STORAGE_KEY, "{not json");
     expect((await openApp(local)).getState().depot).toEqual(generateSeed());
+  });
+});
+
+describe("camera zoom", () => {
+  it("sets the zoom level, clamped to 0–1", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().setZoom(0.4);
+    expect(store.getState().ui.zoom).toBe(0.4);
+    store.getState().setZoom(1.3);
+    expect(store.getState().ui.zoom).toBe(1);
+    store.getState().setZoom(-0.2);
+    expect(store.getState().ui.zoom).toBe(0);
+  });
+
+  it("is not saved: a refresh reopens on the preset's own framing", async () => {
+    const local = fakeLocalStorage();
+    (await openApp(local)).getState().setZoom(0.9);
+    expect(local.getItem(STORAGE_KEY)).not.toContain("zoom");
   });
 });

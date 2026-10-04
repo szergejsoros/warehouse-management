@@ -12,6 +12,20 @@ export const PALETTE = {
   upright: "#b9bdd6",
   beam: "#8e8cf5",
   quarantine: "#f6b8b8",
+  yard: "#e4e6f1",
+  road: "#d3d6e6",
+  marking: "#ffffff",
+  lawn: "#e4f0e2",
+  foliage: "#a8d5ae",
+  foliageDark: "#8cc39a",
+  trunk: "#c9b79c",
+  truckCab: "#8e8cf5",
+  truckBody: "#ffffff",
+  tyre: "#4a4c63",
+  fence: "#c4c7dd",
+  dockFree: "#8bcb2e",
+  dockBusy: "#f58a3c",
+  barrier: "#ee4b4b",
 };
 
 /** Vault colours, shared by the 3D vaults and the legend so they always agree. WebGL needs literal hex, not CSS tokens. */
@@ -23,6 +37,9 @@ export const TINT_COLOUR: Record<VaultTint, string> = {
   "next-sailing": "#8e8cf5",
   "following-sailing": "#69c3f2",
 };
+
+/** Containers take their sailing's colour from the "by sailing" vault key, so the bay and racks agree. */
+export const CONTAINER_COLOUR = [TINT_COLOUR["next-sailing"], TINT_COLOUR["following-sailing"]] as const;
 
 /** The clicked vault's job stands out in deep indigo. */
 export const SELECTED_COLOUR = "#3a38a8";

@@ -17,11 +17,11 @@ export function OverviewCards() {
         <StatusOverviewCard />
         <ShippingForecastCard />
       </div>
-      <div className="absolute top-24 right-4 z-10 flex flex-col gap-3">
+      <div className="absolute top-24 right-[68px] z-10 flex flex-col gap-3">
         <StorageCard />
         <CollectionsCard />
       </div>
-      <div className="absolute right-[304px] bottom-4 z-10">
+      <div className="absolute right-[356px] bottom-4 z-10">
         <NextSailingCard />
       </div>
     </>

@@ -54,3 +54,79 @@ export function slotPosition(slotId: string): Vec3 {
     rackCentreZ(RACKS.indexOf(slot.rack)),
   ];
 }
+
+/** A patch of ground on the floor plan, from (x0, z0) to (x1, z1). */
+export interface Footprint {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+/** The plate the whole campus stands on: depot, yard, container bay and the road. */
+export const SITE: Footprint = { x0: -8, z0: -8, x1: 76, z1: 58 };
+
+const DOCK_DEPTH = 3;
+const DOCK_WIDTH = 4;
+const yardWall = DEPOT.width + DEPOT.wallThickness;
+
+/** The two loading docks: raised aprons against the depot's yard-side wall. */
+export const DOCKS: Footprint[] = [9, 17].map((z) => ({
+  x0: yardWall,
+  z0: z - DOCK_WIDTH / 2,
+  x1: yardWall + DOCK_DEPTH,
+  z1: z + DOCK_WIDTH / 2,
+}));
+
+const BAY_LENGTH = 12;
+const BAY_WIDTH_PARKING = 3.6;
+
+/** Truck parking bays, one per truck in fleet order, nose towards +x. */
+export const PARKING: Footprint[] = [3, 7.5, 12, 16.5].map((z) => ({
+  x0: 48,
+  z0: z - BAY_WIDTH_PARKING / 2,
+  x1: 48 + BAY_LENGTH,
+  z1: z + BAY_WIDTH_PARKING / 2,
+}));
+
+/** Outside of a 40ft high-cube container (metres). */
+export const CONTAINER = { length: 12.2, width: 2.44, height: 2.9, floor: 0.15 };
+
+/** Centres (x, z) of the bay's two container spots: the next sailing's, then the following one's. */
+export const CONTAINER_SPOTS: [x: number, z: number][] = [
+  [56, 31],
+  [56, 37],
+];
+
+/** Ground under the container on `spot`. Its doors open at the x0 end, facing the depot. */
+export function containerFootprint(spot: number): Footprint {
+  const [x, z] = CONTAINER_SPOTS[spot];
+  return {
+    x0: x - CONTAINER.length / 2,
+    z0: z - CONTAINER.width / 2,
+    x1: x + CONTAINER.length / 2,
+    z1: z + CONTAINER.width / 2,
+  };
+}
+
+const POSITION_PITCH = 1.4;
+
+/** Centre of the vault at `position` (1–8) inside the container on `spot`, from the doors inwards. */
+export function containerVaultPosition(spot: number, position: number): Vec3 {
+  const { x0 } = containerFootprint(spot);
+  const [, z] = CONTAINER_SPOTS[spot];
+  return [x0 + 1 + (position - 1) * POSITION_PITCH, CONTAINER.floor + VAULT_SIZE.height / 2, z];
+}
+
+/** The road along the front of the site, and the yard gate onto it. */
+export const ROAD = { z0: 49, z1: 56 };
+export const FENCE_Z = 46;
+export const GATE: Footprint = { x0: 64, z0: FENCE_Z - 1, x1: 72, z1: FENCE_Z + 1 };
+
+/** Tree positions (x, z): a row along the depot front, and a screen down the yard's far edge. */
+export const TREES: [x: number, z: number][] = [
+  ...[2, 9, 16, 23, 30].map((x): [number, number] => [x, 42]),
+  [-4, 44],
+  [42, 42],
+  ...[4, 12, 20, 28, 36].map((z): [number, number] => [72, z]),
+];

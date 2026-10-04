@@ -1,7 +1,8 @@
 "use client";
 
 import { ALL_SLOTS, BAYS_PER_RACK, LEVELS_PER_BAY, RACKS } from "@/domain/slots";
-import { beamHeight, DEPOT, RACK, rackCentreZ, slotPosition, type Vec3 } from "./layout";
+import { beamHeight, DEPOT, RACK, rackCentreZ, SITE, slotPosition, type Vec3 } from "./layout";
+import { Block } from "./Block";
 import { PALETTE } from "./palette";
 import { StaticInstances } from "./StaticInstances";
 
@@ -31,15 +32,6 @@ const QUARANTINE_MARKS: Vec3[] = ALL_SLOTS.filter((s) => s.kind === "quarantine"
   return [x, 0.01, z];
 });
 
-function Block({ position, size, color }: { position: Vec3; size: Vec3; color: string }) {
-  return (
-    <mesh position={position} castShadow receiveShadow>
-      <boxGeometry args={size} />
-      <meshStandardMaterial color={color} roughness={0.9} />
-    </mesh>
-  );
-}
-
 /**
  * A wall from (x0, z0) to (x1, z1) on the floor plan, `height` tall, finished
  * with a cap: a periwinkle coping on full-height walls, a sawn edge on cut-away ones.
@@ -66,7 +58,11 @@ export function Depot() {
   return (
     <group>
       {/* The site plate the whole world stands on. */}
-      <Block position={[34, -0.9, 25]} size={[84, 1.5, 66]} color={PALETTE.plate} />
+      <Block
+        position={[(SITE.x0 + SITE.x1) / 2, -0.9, (SITE.z0 + SITE.z1) / 2]}
+        size={[SITE.x1 - SITE.x0, 1.5, SITE.z1 - SITE.z0]}
+        color={PALETTE.plate}
+      />
       <Block position={[width / 2, -0.075, depth / 2]} size={[width, 0.15, depth]} color={PALETTE.floor} />
 
       <Wall x0={-t} z0={-t} x1={width} z1={0} height={wallHeight} cap="trim" />

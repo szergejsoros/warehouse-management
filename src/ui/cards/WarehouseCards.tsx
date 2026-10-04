@@ -24,7 +24,7 @@ export function WarehouseCards() {
 
   return (
     <>
-      <div className="absolute top-24 right-4 z-10 flex flex-col gap-3">
+      <div className="absolute top-24 right-[68px] z-10 flex flex-col gap-3">
         <RackOccupancyCard />
         <InboundAtDockCard />
       </div>

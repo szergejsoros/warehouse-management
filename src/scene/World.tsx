@@ -1,12 +1,19 @@
 "use client";
 
 import { Canvas } from "@react-three/fiber";
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { Object3D } from "three";
 import { useDepot } from "@/store/provider";
-import { CameraRig, OVERVIEW_VIEW } from "./CameraRig";
+import { CameraRig } from "./CameraRig";
+import { ContainerBay } from "./ContainerBay";
 import { Depot } from "./Depot";
+import { SITE } from "./layout";
 import { PALETTE } from "./palette";
 import { CLICK_TOLERANCE, Vaults } from "./Vaults";
+import { OVERVIEW_VIEW } from "./views";
+import { Yard } from "./Yard";
+
+const SITE_CENTRE = [(SITE.x0 + SITE.x1) / 2, 0, (SITE.z0 + SITE.z1) / 2] as const;
 
 /**
  * The one continuous 3D world behind the HUD (PRD §5). Client-only: load it
@@ -15,6 +22,12 @@ import { CLICK_TOLERANCE, Vaults } from "./Vaults";
 export default function World({ onReady }: { onReady: () => void }) {
   const selectVault = useDepot((s) => s.selectVault);
   const pointerDown = useRef({ x: 0, y: 0 });
+  // The sun aims at the middle of the site so its shadow box covers depot, yard and bay alike.
+  const [sunTarget] = useState(() => {
+    const target = new Object3D();
+    target.position.set(...SITE_CENTRE);
+    return target;
+  });
 
   return (
     <Canvas
@@ -32,8 +45,10 @@ export default function World({ onReady }: { onReady: () => void }) {
     >
       <color attach="background" args={[PALETTE.canvas]} />
       <hemisphereLight args={["#ffffff", "#c9cce0", 1.6]} />
+      <primitive object={sunTarget} />
       <directionalLight
-        position={[60, 80, 40]}
+        target={sunTarget}
+        position={[SITE_CENTRE[0] + 40, 80, SITE_CENTRE[2] + 20]}
         intensity={1.8}
         castShadow
         shadow-mapSize={[2048, 2048]}
@@ -45,6 +60,8 @@ export default function World({ onReady }: { onReady: () => void }) {
       />
       <Depot />
       <Vaults />
+      <Yard />
+      <ContainerBay />
       <CameraRig />
     </Canvas>
   );

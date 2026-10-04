@@ -18,12 +18,19 @@ export type SimSpeed = (typeof SIM_SPEEDS)[number];
 
 export interface DepotStore {
   depot: DepotState;
-  ui: { activePreset: Preset; selectedVaultId: string | null; vaultColourMode: VaultColourMode };
+  ui: {
+    activePreset: Preset;
+    selectedVaultId: string | null;
+    vaultColourMode: VaultColourMode;
+    /** Camera zoom, 0 (farthest) to 1 (closest); null until the camera rig first reports it. */
+    zoom: number | null;
+  };
   clock: { playing: boolean; speed: SimSpeed };
   setPreset: (preset: Preset) => void;
   /** The vault clicked in 3D, whose job card is open; null closes it. */
   selectVault: (vaultId: string | null) => void;
   setVaultColourMode: (mode: VaultColourMode) => void;
+  setZoom: (zoom: number) => void;
   play: () => void;
   pause: () => void;
   setSpeed: (speed: SimSpeed) => void;
@@ -36,7 +43,12 @@ export interface DepotStore {
 export type DepotStoreApi = ReturnType<typeof createDepotStore>;
 
 const INITIAL_CLOCK: DepotStore["clock"] = { playing: false, speed: 1 };
-const INITIAL_UI: DepotStore["ui"] = { activePreset: "overview", selectedVaultId: null, vaultColourMode: "status" };
+const INITIAL_UI: DepotStore["ui"] = {
+  activePreset: "overview",
+  selectedVaultId: null,
+  vaultColourMode: "status",
+  zoom: null,
+};
 
 /** What is saved: the depot, and the clock speed. The clock always reopens paused. */
 type Persisted = { depot: DepotState; clock: { speed: SimSpeed } };
@@ -63,6 +75,7 @@ export function createDepotStore(storage: StateStorage) {
           })),
         selectVault: (vaultId) => set((s) => ({ ui: { ...s.ui, selectedVaultId: vaultId } })),
         setVaultColourMode: (mode) => set((s) => ({ ui: { ...s.ui, vaultColourMode: mode } })),
+        setZoom: (zoom) => set((s) => ({ ui: { ...s.ui, zoom: Math.min(1, Math.max(0, zoom)) } })),
         play: () => set((s) => ({ clock: { ...s.clock, playing: true } })),
         pause: () => set((s) => ({ clock: { ...s.clock, playing: false } })),
         setSpeed: (speed) => set((s) => ({ clock: { ...s.clock, speed } })),

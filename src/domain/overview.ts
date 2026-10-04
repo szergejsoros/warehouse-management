@@ -1,5 +1,5 @@
 import { ALL_SLOTS } from "./slots";
-import { DAY, WEEK, weekStartOf } from "./time";
+import { DAY, dayStartOf, WEEK, weekStartOf } from "./time";
 import { JOB_STATUS_LABEL, type DepotState, type JobStatus, type SimTime } from "./types";
 
 /** Lifecycle order (PRD §3), oldest stage first. */
@@ -56,7 +56,7 @@ export function shippingForecast(state: DepotState): ForecastWeek[] {
 /** This week's collections, today's, and how many have finished by now (Collections card). */
 export function collectionsProgress(state: DepotState): { thisWeek: number; today: number; done: number } {
   const weekStart = weekStartOf(state.simTime);
-  const today = state.simTime - (state.simTime % DAY);
+  const today = dayStartOf(state.simTime);
   const week = state.jobs
     .map((j) => j.collection)
     .filter((c) => c !== null)
