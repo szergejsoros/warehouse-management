@@ -12,14 +12,16 @@ import {
   User,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { deriveKpis } from "@/domain/kpis";
 import { searchDepot, type SearchResult } from "@/domain/search";
 import { useDepot } from "@/store/provider";
+import { AlertList, useAlerts } from "./cards/AlertsCard";
 import { Card } from "./primitives/Card";
 import { formatCountdown } from "./format";
 import { HatchProgress } from "./primitives/HatchProgress";
 import { SimClock } from "./SimClock";
+import { useEscape } from "./useEscape";
 
 export function TopBar() {
   const depot = useDepot((s) => s.depot);
@@ -53,11 +55,7 @@ export function TopBar() {
         {next ? formatCountdown(next.cutoffInMs) : "—"}
       </KpiChip>
       <SearchBox />
-      <Card className="flex w-12 shrink-0 items-center justify-center">
-        <button type="button" aria-label="Notifications" className="rounded-lg p-2 text-ink hover:bg-canvas/70">
-          <Bell size={18} />
-        </button>
-      </Card>
+      <AlertsBell />
       <Profile />
       <SimClock />
     </header>
@@ -210,6 +208,51 @@ function SearchBox() {
         </ul>
       )}
     </Card>
+  );
+}
+
+/** The bell: how many alerts are active, and a dropdown of them (PRD §6.5). */
+function AlertsBell() {
+  const count = useAlerts().length;
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useEscape(open, close);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("pointerdown", closeOutside);
+    return () => window.removeEventListener("pointerdown", closeOutside);
+  }, [open]);
+
+  return (
+    <div ref={root} className="relative shrink-0">
+      <Card className="flex h-full w-12 items-center justify-center">
+        <button
+          type="button"
+          aria-label={`Alerts: ${count} active`}
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="relative rounded-lg p-2 text-ink hover:bg-canvas/70"
+        >
+          <Bell size={18} />
+          {count > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-crit px-1 text-[10px] leading-none font-bold text-white tabular-nums">
+              {count}
+            </span>
+          )}
+        </button>
+      </Card>
+      {open && (
+        <div className="absolute top-full right-0 mt-2 w-80 rounded-2xl border border-white/70 bg-white/95 p-3 shadow-card backdrop-blur-md">
+          <h2 className="mb-2 px-1 text-[15px] font-semibold">Alerts</h2>
+          <AlertList onPick={close} />
+        </div>
+      )}
+    </div>
   );
 }
 

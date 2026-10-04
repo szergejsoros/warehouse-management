@@ -41,7 +41,7 @@ export function locateJob(state: DepotState, job: Job): SearchTarget {
 }
 
 /** Where a container is: on its spot in the bay, or at sea. */
-function locateContainer(state: DepotState, container: Container): SearchTarget {
+export function locateContainer(state: DepotState, container: Container): SearchTarget {
   const spot = upcomingContainers(state).findIndex((c) => c.container.id === container.id);
   return spot >= 0 && spot < BAY_SPOTS ? { kind: "container", containerId: container.id, spot } : { kind: "sea" };
 }

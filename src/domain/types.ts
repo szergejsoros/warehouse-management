@@ -131,6 +131,15 @@ export interface Container {
 }
 
 export type AlertType = "cutoff-approaching" | "scheduling-conflict" | "long-storage" | "damage" | "overweight";
+
+export const ALERT_TYPE_LABEL: Record<AlertType, string> = {
+  "cutoff-approaching": "Cut-off approaching",
+  "scheduling-conflict": "Scheduling conflict",
+  "long-storage": "Long storage",
+  damage: "Damaged",
+  overweight: "Overweight",
+};
+
 export type AlertSeverity = "warning" | "critical";
 
 export interface Alert {
