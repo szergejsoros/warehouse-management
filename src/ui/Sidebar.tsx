@@ -37,7 +37,7 @@ export function Sidebar() {
   return (
     // Above the panel backdrop, so the views stay reachable while a panel is open.
     <nav aria-label="Views" className="absolute top-24 left-4 z-30">
-      <Card className="flex flex-col items-center gap-1.5 p-1.5">
+      <Card skeleton={false} className="flex flex-col items-center gap-1.5 p-1.5">
         {CAMERA_PRESETS.map((item) => (
           <PresetItem key={item.id} {...item} />
         ))}

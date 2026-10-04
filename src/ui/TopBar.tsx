@@ -148,7 +148,7 @@ function SearchBox() {
   };
 
   return (
-    <Card className="relative flex min-w-24 flex-1 items-center gap-2 px-3.5 focus-within:ring-2 focus-within:ring-accent/40">
+    <Card skeleton={false} className="relative flex min-w-24 flex-1 items-center gap-2 px-3.5 focus-within:ring-2 focus-within:ring-accent/40">
       <Search size={17} className="shrink-0 text-muted" />
       <input
         ref={input}
@@ -259,7 +259,7 @@ function AlertsBell() {
 function Profile() {
   const site = useDepot((s) => s.depot.site);
   return (
-    <Card className="flex shrink-0 items-center gap-2.5 px-2 2xl:pr-4" title={`Ops Manager · ${site.code} ${site.name}`}>
+    <Card skeleton={false} className="flex shrink-0 items-center gap-2.5 px-2 2xl:pr-4" title={`Ops Manager · ${site.code} ${site.name}`}>
       <span className="flex size-9 items-center justify-center rounded-full bg-accent-soft text-xs font-bold text-accent">
         OM
       </span>

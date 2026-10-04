@@ -32,3 +32,36 @@ body {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
+
+/* A card waiting for the saved depot: its content held back, placeholder bars under a passing sheen. */
+.skeleton > * {
+  visibility: hidden;
+}
+
+.skeleton {
+  background-image:
+    linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.75) 50%, transparent 70%),
+    repeating-linear-gradient(to bottom, var(--color-canvas) 0 10px, transparent 10px 22px);
+  background-size:
+    200% 100%,
+    calc(100% - 28px) calc(100% - 28px);
+  background-position:
+    150% 0,
+    14px 14px;
+  background-repeat: no-repeat;
+  animation: skeleton-sheen 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-sheen {
+  to {
+    background-position:
+      -50% 0,
+      14px 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}

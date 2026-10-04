@@ -15,7 +15,7 @@ export function ZoomControl() {
 
   return (
     <div className="absolute top-1/2 right-4 z-10 flex -translate-y-1/2 flex-col items-center gap-2">
-      <Card className="flex h-44 w-11 items-center justify-center py-3">
+      <Card skeleton={false} className="flex h-44 w-11 items-center justify-center py-3">
         <input
           type="range"
           aria-label="Zoom"
@@ -32,7 +32,7 @@ export function ZoomControl() {
         { label: "Zoom in", icon: Plus, delta: STEP },
         { label: "Zoom out", icon: Minus, delta: -STEP },
       ].map(({ label, icon: Icon, delta }) => (
-        <Card key={label} className="rounded-full">
+        <Card key={label} skeleton={false} className="rounded-full">
           <button
             type="button"
             aria-label={label}

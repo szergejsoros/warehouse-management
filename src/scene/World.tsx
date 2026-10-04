@@ -35,7 +35,8 @@ export default function World({ onReady }: { onReady: () => void }) {
     <Canvas
       dpr={[1, 2]}
       frameloop="demand"
-      shadows
+      // three r18x dropped PCFSoftShadowMap and falls back to PCF with a warning; ask for PCF outright.
+      shadows="percentage"
       camera={{ fov: 35, near: 0.5, far: 600, position: OVERVIEW_VIEW.position }}
       onCreated={onReady}
       onPointerDown={(e) => (pointerDown.current = { x: e.clientX, y: e.clientY })}

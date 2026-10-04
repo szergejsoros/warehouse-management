@@ -1,10 +1,19 @@
-import type { HTMLAttributes } from "react";
+"use client";
 
-/** Frosted white floating surface that sits over the 3D scene. */
-export function Card({ className = "", ...props }: HTMLAttributes<HTMLDivElement>) {
+import type { HTMLAttributes } from "react";
+import { useHydrated } from "@/store/provider";
+
+/**
+ * Frosted white floating surface that sits over the 3D scene. Until the saved
+ * depot is read back it shows as a skeleton, unless it holds no depot data (`skeleton={false}`).
+ */
+export function Card({ className = "", skeleton = true, ...props }: HTMLAttributes<HTMLDivElement> & { skeleton?: boolean }) {
+  const hydrated = useHydrated();
+  const loading = skeleton && !hydrated;
   return (
     <div
-      className={`rounded-2xl border border-white/70 bg-white/80 shadow-card backdrop-blur-md ${className}`}
+      className={`rounded-2xl border border-white/70 bg-white/80 shadow-card backdrop-blur-md ${loading ? "skeleton" : ""} ${className}`}
+      aria-busy={loading || undefined}
       {...props}
     />
   );
