@@ -221,6 +221,18 @@ describe("sim clock", () => {
     expect(store.getState().depot.simTime).toBe(Date.UTC(2026, 9, 6, 7, 0));
   });
 
+  it("brings Monday's collections in on +1 day: their jobs wait at the dock, as after playing through", async () => {
+    const jumped = await openApp(fakeLocalStorage());
+    jumped.getState().skipDay();
+    const inbound = jumped.getState().depot.jobs.filter((j) => j.status === "collected");
+    // The seed's two waiting jobs, plus T1, T3 and T4 back from Monday's runs.
+    expect(inbound).toHaveLength(5);
+
+    const played = await openApp(fakeLocalStorage());
+    for (let hour = 0; hour < 24; hour++) played.getState().advanceClock(60);
+    expect(played.getState().depot).toEqual(jumped.getState().depot);
+  });
+
   it("starts paused at 1×, and play/pause and speed controls take effect", async () => {
     const store = await openApp(fakeLocalStorage());
     expect(store.getState().clock).toEqual({ playing: false, speed: 1 });

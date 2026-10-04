@@ -2,12 +2,12 @@
 
 import { useMemo } from "react";
 import { dockStatus } from "@/domain/fleet";
-import type { Truck } from "@/domain/types";
 import { useDepot } from "@/store/provider";
 import { Block } from "./Block";
 import { DEPOT, DOCKS, FENCE_Z, GATE, PARKING, ROAD, SITE, TREES, type Footprint, type Vec3 } from "./layout";
 import { PALETTE } from "./palette";
 import { StaticInstances } from "./StaticInstances";
+import { Trucks } from "./Trucks";
 
 const YARD: Footprint = { x0: DEPOT.width + DEPOT.wallThickness, z0: SITE.z0, x1: SITE.x1, z1: FENCE_Z };
 /** Lawn in front of the depot, between it and the road. */
@@ -53,38 +53,6 @@ const BAY_LINES: Vec3[] = [...PARKING.map((p) => p.z0), PARKING[PARKING.length -
   0.01,
   z,
 ]);
-
-const WHEEL = 0.5;
-
-/** A low-poly box truck built in code, cab towards +x. 18t trucks are longer and taller. */
-function TruckModel({ kind, position }: { kind: Truck["kind"]; position: Vec3 }) {
-  const big = kind === "18t";
-  const length = big ? 10 : 8;
-  const cab = 1.9;
-  const boxHeight = big ? 3.2 : 2.7;
-  const width = 2.4;
-  const deck = WHEEL * 2;
-  const body = length - cab - 0.2;
-  const rear = -length / 2;
-  const axles = big ? [rear + 1.4, rear + 2.8, length / 2 - 1.2] : [rear + 1.6, length / 2 - 1.2];
-  return (
-    <group position={position}>
-      <Block position={[rear + body / 2, deck + boxHeight / 2, 0]} size={[body, boxHeight, width]} color={PALETTE.truckBody} />
-      <Block position={[rear + body / 2, deck + 0.35, width / 2 + 0.01]} size={[body - 0.4, 0.3, 0.02]} color={PALETTE.truckCab} />
-      <Block position={[length / 2 - cab / 2, deck + 1.1, 0]} size={[cab, 2.2, width]} color={PALETTE.truckCab} />
-      <Block position={[length / 2 - 0.02, deck + 1.55, 0]} size={[0.06, 0.8, width - 0.4]} color={PALETTE.cut} />
-      <Block position={[0, deck - 0.2, 0]} size={[length - 0.2, 0.3, width - 0.6]} color={PALETTE.upright} />
-      {axles.flatMap((x) =>
-        [-1, 1].map((side) => (
-          <mesh key={`${x}${side}`} position={[x, WHEEL, side * (width / 2 - 0.25)]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-            <cylinderGeometry args={[WHEEL, WHEEL, 0.45, 12]} />
-            <meshStandardMaterial color={PALETTE.tyre} roughness={0.9} />
-          </mesh>
-        )),
-      )}
-    </group>
-  );
-}
 
 /** A low-poly tree: a trunk and two stacked faceted crowns. */
 function Tree({ x, z, scale }: { x: number; z: number; scale: number }) {
@@ -141,7 +109,7 @@ const ROAD_DASHES: Vec3[] = Array.from({ length: Math.floor((SITE.x1 - SITE.x0) 
   (ROAD.z0 + ROAD.z1) / 2,
 ]);
 
-/** The yard: docks, truck parking with the fleet, the fence and gate, the road and trees (PRD §5). */
+/** The yard: docks, truck parking with the fleet on its trips, the fence and gate, the road and trees (PRD §5). */
 export function Yard() {
   const depot = useDepot((s) => s.depot);
   const docks = useMemo(() => dockStatus(depot).docks, [depot]);
@@ -164,9 +132,7 @@ export function Yard() {
         color={PALETTE.marking}
         castShadow={false}
       />
-      {depot.trucks.map((truck, i) => (
-        <TruckModel key={truck.id} kind={truck.kind} position={centre(PARKING[i], 0)} />
-      ))}
+      <Trucks />
 
       <FenceAndGate />
       {TREES.map(([x, z], i) => (

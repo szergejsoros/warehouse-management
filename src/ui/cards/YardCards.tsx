@@ -2,7 +2,7 @@
 
 import { Truck as TruckIcon, Users, Warehouse } from "lucide-react";
 import { useMemo } from "react";
-import { crewsToday, dockStatus, trucksToday, type Run } from "@/domain/fleet";
+import { crewsToday, dockStatus, isAway, trucksToday, type Run, type TruckPhase, type TruckToday } from "@/domain/fleet";
 import { useDepot } from "@/store/provider";
 import { formatNumber, formatSimDay, formatSimTime, plural } from "../format";
 import { Card, CardTitle } from "../primitives/Card";
@@ -26,6 +26,28 @@ export function YardCards() {
 
 const timeWindow = (r: Run) => `${formatSimTime(r.start)}–${formatSimTime(r.end)}`;
 
+/** Truck icon: solid while away on a collection, tinted with runs still to do today, grey otherwise. */
+const truckIconTone = (truck: TruckToday) =>
+  isAway(truck.phase) ? "bg-accent text-white" : truck.runs.length ? "bg-accent-soft text-accent" : "bg-canvas text-muted";
+
+/** Where the truck is, in step with the 3D trip. */
+function whereabouts(phase: TruckPhase): string {
+  switch (phase.kind) {
+    case "in-yard":
+      return "In the yard";
+    case "leaving":
+      return "Leaving the yard";
+    case "out":
+      return `Out · back ${formatSimTime(phase.run.end)}`;
+    case "returning":
+      return "Returning";
+    case "at-dock":
+      return `Unloading at dock ${phase.dock}`;
+    case "reparking":
+      return "Parking";
+  }
+}
+
 /** Each truck's collections today with the crew on it, then which crews are rostered or free. */
 function TrucksAndCrewsCard() {
   const depot = useDepot((s) => s.depot);
@@ -41,9 +63,7 @@ function TrucksAndCrewsCard() {
           <li key={truck.id} className="rounded-xl border border-line/70 bg-white/80 px-3 py-2 text-[13px]">
             <div className="flex items-center gap-2.5">
               <span
-                className={`flex size-7 shrink-0 items-center justify-center rounded-lg ${
-                  truck.runs.length ? "bg-accent-soft text-accent" : "bg-canvas text-muted"
-                }`}
+                className={`flex size-7 shrink-0 items-center justify-center rounded-lg ${truckIconTone(truck)}`}
               >
                 <TruckIcon size={15} />
               </span>
@@ -55,7 +75,13 @@ function TrucksAndCrewsCard() {
                   {truck.kind} · {formatNumber(truck.capacityM3)} m³
                 </span>
               </span>
-              {truck.runs.length === 0 && <span className="text-[11px] text-muted">In the yard</span>}
+              <span
+                className={`text-right text-[11px] whitespace-nowrap tabular-nums ${
+                  isAway(truck.phase) ? "font-semibold text-accent" : "text-muted"
+                }`}
+              >
+                {whereabouts(truck.phase)}
+              </span>
             </div>
             {truck.runs.map((run) => (
               <div

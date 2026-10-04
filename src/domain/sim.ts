@@ -9,12 +9,32 @@ export type SimEvent =
   | { type: "collection-start" | "collection-end"; at: SimTime; jobRef: string; crewId: CrewId; truckId: TruckId }
   | { type: "cutoff" | "sailing"; at: SimTime; sailingId: string };
 
-/** Moves the sim clock forward `minutes` sim minutes (PRD §6.6). */
+/**
+ * Moves the sim clock forward `minutes` sim minutes and applies the moments it
+ * passed (PRD §6.6). Transitions hang on events, not on step size, so one big
+ * jump (+1 day) lands where many small ticks do.
+ */
 export function advance(state: DepotState, minutes: number): { state: DepotState; events: SimEvent[] } {
   if (minutes < 0) throw new RangeError(`The sim clock only runs forward (got ${minutes} minutes)`);
   const from = state.simTime;
   const to = from + minutes * MINUTE;
-  return { state: { ...state, simTime: to }, events: eventsBetween(state, from, to) };
+  const events = eventsBetween(state, from, to);
+  return { state: events.reduce(applyEvent, { ...state, simTime: to }), events };
+}
+
+/**
+ * What a moment changes in the depot. A collection's truck leaving changes no
+ * job (the truck's whereabouts derive from the clock); its return brings the
+ * goods in, so a still-scheduled job becomes Collected and waits at the dock.
+ */
+function applyEvent(state: DepotState, event: SimEvent): DepotState {
+  if (event.type !== "collection-end") return state;
+  return {
+    ...state,
+    jobs: state.jobs.map((j) =>
+      j.ref === event.jobRef && j.status === "collection-scheduled" ? { ...j, status: "collected" } : j,
+    ),
+  };
 }
 
 /**

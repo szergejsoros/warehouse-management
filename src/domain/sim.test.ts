@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
 import { advance, type SimEvent } from "./sim";
 import type { DepotState } from "./types";
+import { inboundAtDock } from "./warehouse";
 
 describe("advance", () => {
   it("moves sim time forward by the given minutes", () => {
@@ -71,6 +72,56 @@ describe("advance", () => {
     const moved = { ...seed, jobs: seed.jobs.map((j) => (j === t1Monday ? { ...j, status: "collected" as const } : j)) };
     const ends = advance(moved, 6 * 60).events.filter((e) => e.type === "collection-end");
     expect(ends.map(describeEvent)).toEqual(["13:00 collection-end T1"]);
+  });
+
+  it("changes nothing but the clock when a collection starts: the truck's trip runs off the clock", () => {
+    const seed = generateSeed();
+    const { state, events } = advance(seed, 60); // 08:00, T1 and T4 set off
+    expect(events.map((e) => e.type)).toEqual(["collection-start", "collection-start"]);
+    expect(state).toEqual({ ...seed, simTime: Date.UTC(2026, 9, 5, 8) });
+  });
+
+  it("leaves a job scheduled while its truck is out, and marks it Collected at the collection's end", () => {
+    const seed = generateSeed();
+    const t1Monday = seed.jobs.find((j) => j.collection?.truckId === "T1" && j.collection.start === Date.UTC(2026, 9, 5, 8))!;
+    const statusAt = (state: DepotState) => state.jobs.find((j) => j.ref === t1Monday.ref)!.status;
+
+    const truckOut = advance(seed, 5 * 60).state; // 12:00
+    expect(statusAt(truckOut)).toBe("collection-scheduled");
+    expect(inboundAtDock(truckOut).map((j) => j.ref)).not.toContain(t1Monday.ref);
+
+    const truckBack = advance(truckOut, 60).state; // 13:00
+    expect(statusAt(truckBack)).toBe("collected");
+    expect(inboundAtDock(truckBack).map((j) => [j.ref, j.collectedAt])).toContainEqual([
+      t1Monday.ref,
+      Date.UTC(2026, 9, 5, 13),
+    ]);
+  });
+
+  it("collects only the jobs whose collection ended: Monday evening has T1, T4 and T3 back", () => {
+    const evening = advance(generateSeed(), 12 * 60).state; // Mon 19:00
+    const collectedToday = evening.jobs.filter(
+      (j) => j.status === "collected" && j.collection!.end > Date.UTC(2026, 9, 5),
+    );
+    expect(collectedToday.map((j) => j.collection!.truckId).sort()).toEqual(["T1", "T3", "T4"]);
+    // Tuesday's collections are still to run.
+    expect(evening.jobs.filter((j) => j.status === "collection-scheduled")).toHaveLength(11);
+  });
+
+  it("lands +1 day in the same state as playing through it at 60×, and as small steps", () => {
+    const day = 24 * 60;
+    const oneJump = advance(generateSeed(), day).state;
+    expect(advanceInSteps(generateSeed(), day, 60).state).toEqual(oneJump);
+    expect(advanceInSteps(generateSeed(), day, 7).state).toEqual(oneJump);
+  });
+
+  it("does not touch a job that is no longer scheduled when its collection ends", () => {
+    // E.g. received early by hand: the end event must not move it back to Collected.
+    const seed = generateSeed();
+    const t1Monday = seed.jobs.find((j) => j.collection?.truckId === "T1" && j.collection.start === Date.UTC(2026, 9, 5, 8))!;
+    const moved = { ...seed, jobs: seed.jobs.map((j) => (j === t1Monday ? { ...j, status: "in-warehouse" as const } : j)) };
+    const after = advance(moved, 6 * 60).state;
+    expect(after.jobs.find((j) => j.ref === t1Monday.ref)!.status).toBe("in-warehouse");
   });
 
   it("emits nothing for a zero-minute step", () => {

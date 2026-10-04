@@ -1,3 +1,5 @@
+import type { TruckPhase } from "@/domain/fleet";
+import type { Truck } from "@/domain/types";
 import { BAYS_PER_RACK, LEVELS_PER_BAY, RACKS, slotById } from "@/domain/slots";
 
 /**
@@ -130,3 +132,139 @@ export const TREES: [x: number, z: number][] = [
   [42, 42],
   ...[4, 12, 20, 28, 36].map((z): [number, number] => [72, z]),
 ];
+
+/** Length of each kind of truck, bumper to bumper. */
+export const TRUCK_LENGTH: Record<Truck["kind"], number> = { "7.5t": 8, "18t": 10 };
+export const TRUCK_WIDTH = 2.4;
+
+/** Where a truck stands, which way its cab points (radians about y; 0 = +x) and whether it is on the scene. */
+export interface TruckPose {
+  position: Vec3;
+  heading: number;
+  visible: boolean;
+}
+
+type Point = [x: number, z: number];
+
+const GATE_X = (GATE.x0 + GATE.x1) / 2;
+/** UK traffic keeps left: eastbound (out) in the lane nearer the yard, westbound (back) in the far one. */
+const LANE_OUT = ROAD.z0 + (ROAD.z1 - ROAD.z0) / 4;
+const LANE_IN = ROAD.z1 - (ROAD.z1 - ROAD.z0) / 4;
+/** Off the end of the site plate, where trucks leave and rejoin the scene. */
+const OFF_SITE_X = SITE.x1 + 14;
+/** The yard aisle between the parking bays and the container bay. */
+const AISLE_Z = 22;
+
+const footCentre = (f: Footprint): Point => [(f.x0 + f.x1) / 2, (f.z0 + f.z1) / 2];
+
+/** Centre of a truck backed onto `dock` (1-based), its rear against the apron. */
+const dockStop = (dock: number, kind: Truck["kind"]): Point => [
+  DOCKS[dock - 1].x1 + TRUCK_LENGTH[kind] / 2,
+  footCentre(DOCKS[dock - 1])[1],
+];
+
+const distance = ([ax, az]: Point, [bx, bz]: Point) => Math.hypot(bx - ax, bz - az);
+
+/** Heading of a truck driving forwards from `a` to `b`. */
+const headingAlong = ([ax, az]: Point, [bx, bz]: Point) => Math.atan2(-(bz - az), bx - ax);
+
+/** Turns from `a` towards `b` the short way round. */
+function lerpAngle(a: number, b: number, t: number) {
+  const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+  return a + diff * t;
+}
+
+/** Metres at either end of a leg over which a truck swings round from or to its parked heading. */
+const SETTLE = 6;
+
+const routeLength = (route: Point[]) =>
+  route.slice(1).reduce((sum, b, i) => sum + distance(route[i], b), 0);
+
+/**
+ * Where a truck is after driving `travelled` metres along `route`, forwards.
+ * Starting or ending parked, it swings round from or to heading 0 over the
+ * first or last few metres. Before the start or past the end it is off the scene.
+ */
+function along(route: Point[], travelled: number, parkedAt: { start?: boolean; end?: boolean } = {}): TruckPose {
+  const total = routeLength(route);
+  const d = Math.min(Math.max(travelled, 0), total);
+  let rest = d;
+  let i = 0;
+  for (; i < route.length - 2; i++) {
+    const length = distance(route[i], route[i + 1]);
+    if (rest < length) break;
+    rest -= length;
+  }
+  const [a, b] = [route[i], route[i + 1]];
+  const t = d >= total ? 1 : rest / distance(a, b);
+  const heading = headingAlong(a, b);
+  const pose = (h: number): TruckPose => ({
+    position: [a[0] + (b[0] - a[0]) * t, 0, a[1] + (b[1] - a[1]) * t],
+    heading: h,
+    visible: travelled >= 0 && travelled <= total,
+  });
+  if (parkedAt.end && d >= total) return pose(0);
+  if (parkedAt.start && d < SETTLE) return pose(lerpAngle(0, heading, d / SETTLE));
+  if (parkedAt.end && d > total - SETTLE) return pose(lerpAngle(heading, 0, (d - (total - SETTLE)) / SETTLE));
+  return pose(heading);
+}
+
+/** Out of bay `bay`, through the gate and off along the road. */
+const leaveRoute = (bay: number): Point[] => {
+  const home = footCentre(PARKING[bay]);
+  return [home, [home[0] + 8, home[1]], [GATE_X, home[1] + 6], [GATE_X, LANE_OUT], [OFF_SITE_X, LANE_OUT]];
+};
+
+/** Back along the road, in at the gate, along the aisle past the parked fleet and up beside the docks onto one. */
+const returnRoute = (dock: number, kind: Truck["kind"]): Point[] => {
+  const [stopX, stopZ] = dockStop(dock, kind);
+  return [[OFF_SITE_X, LANE_IN], [GATE_X, LANE_IN], [GATE_X, AISLE_Z], [stopX, AISLE_Z], [stopX, stopZ]];
+};
+
+/**
+ * Trucks that set off together leave nearest the gate first, each a moment
+ * after the one before; trucks back together pull in at dock 1 a moment ahead
+ * of dock 2, so they never drive into each other. Both gaps are shares of the
+ * leg's time (0–1), not metres or minutes.
+ */
+const DEPART_GAP = 0.1;
+const ARRIVE_GAP = 0.08;
+const KINDS = Object.keys(TRUCK_LENGTH) as Truck["kind"][];
+/** Metres a truck covers per whole leg, so the longest route fits after the longest wait. */
+const LEAVE_SPEED =
+  Math.max(...PARKING.map((_, bay) => routeLength(leaveRoute(bay)))) / (1 - (PARKING.length - 1) * DEPART_GAP);
+const RETURN_SPEED =
+  Math.max(...DOCKS.flatMap((_, i) => KINDS.map((kind) => routeLength(returnRoute(i + 1, kind))))) /
+  (1 - (DOCKS.length - 1) * ARRIVE_GAP);
+
+/**
+ * Where a truck parked in bay `bay` (0-based, fleet order) is in `phase` of a
+ * collection trip: out of its bay through the gate and off along the road, back
+ * in through the gate onto a loading dock, then home to its bay.
+ */
+export function truckPose(phase: TruckPhase, bay: number, kind: Truck["kind"]): TruckPose {
+  const parked = ([x, z]: Point): TruckPose => ({ position: [x, 0, z], heading: 0, visible: true });
+  switch (phase.kind) {
+    case "in-yard":
+      return parked(footCentre(PARKING[bay]));
+    case "out":
+      return { ...parked([OFF_SITE_X, LANE_OUT]), visible: false };
+    case "at-dock":
+      return parked(dockStop(phase.dock, kind));
+    case "leaving": {
+      // Bays nearer the gate have the higher numbers.
+      const wait = (PARKING.length - 1 - bay) * DEPART_GAP;
+      return along(leaveRoute(bay), (phase.progress - wait) * LEAVE_SPEED);
+    }
+    case "returning": {
+      const route = returnRoute(phase.dock, kind);
+      const early = (DOCKS.length - phase.dock) * ARRIVE_GAP;
+      const travelled = routeLength(route) - (1 - early - phase.progress) * RETURN_SPEED;
+      return along(route, Math.min(travelled, routeLength(route)), { end: true });
+    }
+    case "reparking": {
+      const route = [dockStop(phase.dock, kind), footCentre(PARKING[bay])];
+      return along(route, phase.progress * routeLength(route), { start: true, end: true });
+    }
+  }
+}

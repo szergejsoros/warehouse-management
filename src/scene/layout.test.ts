@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { generateSeed } from "@/data/seed";
+import { trucksToday, type TruckPhase } from "@/domain/fleet";
 import { ALL_SLOTS, quarantineSlotId, rackSlotId } from "@/domain/slots";
 import {
   CONTAINER,
@@ -9,8 +11,13 @@ import {
   DOCKS,
   GATE,
   PARKING,
+  ROAD,
   SITE,
   TREES,
+  TRUCK_LENGTH,
+  TRUCK_WIDTH,
+  truckPose,
+  type TruckPose,
   VAULT_SIZE,
   slotPosition,
 } from "./layout";
@@ -127,3 +134,99 @@ describe("yard and container bay layout", () => {
     ];
   }
 });
+
+describe("truckPose: a truck's place on its collection trip", () => {
+  const run = trucksToday(generateSeed())[0].runs[0];
+  const bayCentre = (bay: number) => [(PARKING[bay].x0 + PARKING[bay].x1) / 2, (PARKING[bay].z0 + PARKING[bay].z1) / 2];
+  /** Where a 7.5t truck in bay 2 is at each 1% of a leg. */
+  const sample = (phase: (progress: number) => TruckPhase) =>
+    Array.from({ length: 101 }, (_, i) => truckPose(phase(i / 100), 1, "7.5t"));
+  const passesTheGate = (poses: ReturnType<typeof sample>) =>
+    poses.some(({ position: [x, , z], visible }) => visible && Math.abs(z - FENCE_Z_LINE) < 1 && x > GATE.x0 && x < GATE.x1);
+  const FENCE_Z_LINE = (GATE.z0 + GATE.z1) / 2;
+
+  it("stands a truck in the yard in its own parking bay, cab towards +x", () => {
+    const { position, heading, visible } = truckPose({ kind: "in-yard" }, 2, "18t");
+    expect([position[0], position[2]]).toEqual(bayCentre(2));
+    expect(heading).toBe(0);
+    expect(visible).toBe(true);
+  });
+
+  it("drives a leaving truck from its bay out through the gate and off the site along the road", () => {
+    const leg = sample((progress) => ({ kind: "leaving", run, progress }));
+    expect([leg[0].position[0], leg[0].position[2]]).toEqual(bayCentre(1));
+    expect(passesTheGate(leg)).toBe(true);
+    const [x, , z] = leg[100].position;
+    expect(x).toBeGreaterThan(SITE.x1);
+    expect(z).toBeGreaterThan(ROAD.z0);
+    expect(z).toBeLessThan(ROAD.z1);
+  });
+
+  it("faces the way it drives: south down to the gate, then east along the road", () => {
+    const leg = sample((progress) => ({ kind: "leaving", run, progress }));
+    const southbound = leg.find(({ position: [, , z] }) => Math.abs(z - FENCE_Z_LINE) < 1)!;
+    expect(southbound.heading).toBeCloseTo(-Math.PI / 2);
+    expect(leg[99].heading).toBeCloseTo(0);
+  });
+
+  it("never drives two trucks that leave or return at the same moment into each other", () => {
+    const clear = (phase: (progress: number) => TruckPhase, bays: [number, number], docks: [number, number] = [1, 2]) => {
+      for (let i = 0; i <= 100; i++) {
+        const [a, b] = bays.map((bay, j) =>
+          truckPose({ ...phase(i / 100), ...("dock" in phase(0) ? { dock: docks[j] } : {}) } as TruckPhase, bay, "18t"),
+        );
+        if (a.visible && b.visible) expect(overlap(a, b), `bays ${bays} at ${i}%`).toBe(false);
+      }
+    };
+    // E.g. Monday 08:00: T1 (bay 1) and T4 (bay 4) set off together.
+    for (const pair of [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]] as [number, number][]) {
+      clear((progress) => ({ kind: "leaving", run, progress }), pair);
+      clear((progress) => ({ kind: "returning", run, dock: 1, progress }), pair, [1, 2]);
+    }
+  });
+
+  it("hides a truck while it is out", () => {
+    expect(truckPose({ kind: "out", run }, 1, "7.5t").visible).toBe(false);
+  });
+
+  it("brings a returning truck in off the road through the gate, backing onto its dock with the cab out", () => {
+    const leg = sample((progress) => ({ kind: "returning", run, dock: 2, progress }));
+    expect(leg[0].position[0]).toBeGreaterThan(SITE.x1);
+    expect(passesTheGate(leg)).toBe(true);
+    const docked = truckPose({ kind: "at-dock", run, dock: 2 }, 1, "7.5t");
+    expect(leg[100]).toEqual(docked);
+    const [x, , z] = docked.position;
+    expect(x - TRUCK_LENGTH["7.5t"] / 2).toBeCloseTo(DOCKS[1].x1, 0);
+    expect(z).toBe((DOCKS[1].z0 + DOCKS[1].z1) / 2);
+    expect(docked.heading).toBe(0);
+  });
+
+  it("keeps to the left on the road: out in the lane nearer the yard, back in the far one", () => {
+    const out = sample((progress) => ({ kind: "leaving", run, progress }))[100].position[2];
+    const back = sample((progress) => ({ kind: "returning", run, dock: 1, progress }))[0].position[2];
+    expect(out).toBeLessThan((ROAD.z0 + ROAD.z1) / 2);
+    expect(back).toBeGreaterThan((ROAD.z0 + ROAD.z1) / 2);
+  });
+
+  it("drives a truck from the dock back to its bay after unloading", () => {
+    const leg = sample((progress) => ({ kind: "reparking", run, dock: 1, progress }));
+    expect(leg[0]).toEqual(truckPose({ kind: "at-dock", run, dock: 1 }, 1, "7.5t"));
+    expect(leg[100]).toEqual(truckPose({ kind: "in-yard" }, 1, "7.5t"));
+  });
+});
+
+/** Whether two 18t trucks' footprints overlap (separating axis test on their rectangles). */
+function overlap(a: TruckPose, b: TruckPose): boolean {
+  const corners = ({ position: [x, , z], heading }: TruckPose) => {
+    const [fx, fz] = [Math.cos(heading), -Math.sin(heading)];
+    const [l, w] = [TRUCK_LENGTH["18t"] / 2, TRUCK_WIDTH / 2];
+    return [[l, w], [l, -w], [-l, -w], [-l, w]].map(([u, v]) => [x + fx * u - fz * v, z + fz * u + fx * v]);
+  };
+  const [ca, cb] = [corners(a), corners(b)];
+  const axes = [a, b].flatMap(({ heading: h }) => [[Math.cos(h), -Math.sin(h)], [Math.sin(h), Math.cos(h)]]);
+  return axes.every(([ax, az]) => {
+    const project = (cs: number[][]) => cs.map(([x, z]) => x * ax + z * az);
+    const [pa, pb] = [project(ca), project(cb)];
+    return Math.max(...pa) > Math.min(...pb) && Math.max(...pb) > Math.min(...pa);
+  });
+}
