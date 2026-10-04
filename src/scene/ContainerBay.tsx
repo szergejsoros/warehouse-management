@@ -8,7 +8,7 @@ import { useDepot } from "@/store/provider";
 import { Block } from "./Block";
 import { Label } from "./Label";
 import { CONTAINER, CONTAINER_SPOTS, containerFootprint, containerVaultPosition, VAULT_SIZE, type Vec3 } from "./layout";
-import { CONTAINER_COLOUR, PALETTE, TINT_COLOUR } from "./palette";
+import { CONTAINER_COLOUR, PALETTE, SELECTED_COLOUR, TINT_COLOUR } from "./palette";
 import { StaticInstances } from "./StaticInstances";
 
 const { length: L, width: W, height: H, floor: FLOOR } = CONTAINER;
@@ -76,9 +76,23 @@ function ContainerVault({ position, loaded }: { position: Vec3; loaded: boolean 
   );
 }
 
+/** An outline around the container on `spot`, for the one picked in search. */
+function Highlight({ spot }: { spot: number }) {
+  const [x, z] = CONTAINER_SPOTS[spot];
+  return (
+    <mesh position={[x, (FLOOR + H) / 2, z]} raycast={() => null}>
+      <boxGeometry args={[L + 0.5, FLOOR + H + 0.5, W + 0.5]} />
+      <meshBasicMaterial visible={false} />
+      <Edges color={SELECTED_COLOUR} lineWidth={2.5} />
+    </mesh>
+  );
+}
+
 /** The container loading bay: the next two sailings' containers, with their planned and loaded vaults (PRD §5). */
 export function ContainerBay() {
   const depot = useDepot((s) => s.depot);
+  const flyTo = useDepot((s) => s.ui.flyTo);
+  const highlighted = flyTo?.target.kind === "container" ? flyTo.target.containerId : null;
   const bay = useMemo(
     () =>
       upcomingContainers(depot)
@@ -110,6 +124,7 @@ export function ContainerBay() {
         return (
           <group key={id}>
             <OpenContainer spot={spot} color={CONTAINER_COLOUR[spot]} />
+            {id === highlighted && <Highlight spot={spot} />}
             {positions.map(
               (p, i) =>
                 p && (

@@ -117,6 +117,8 @@ export interface Sailing {
 
 export type ContainerStatus = "open" | "loaded" | "sailed";
 
+export const CONTAINER_STATUS_LABEL: Record<ContainerStatus, string> = { open: "Open", loaded: "Loaded", sailed: "Sailed" };
+
 export interface Container {
   /** "GRXU-4xx". */
   id: string;

@@ -5,17 +5,7 @@ import { JOB_STAGES, jobsByStage } from "@/domain/overview";
 import { JOB_STATUS_LABEL, type JobStatus } from "@/domain/types";
 import { useDepot } from "@/store/provider";
 import { Card, CardTitle } from "../primitives/Card";
-
-/** One colour per lifecycle stage, from the status palette (PRD §5). */
-const STAGE_COLOR: Record<JobStatus, string> = {
-  booked: "#cfcfe6",
-  "collection-scheduled": "var(--color-transit)",
-  collected: "var(--color-warn)",
-  "in-warehouse": "var(--color-accent)",
-  allocated: "#b3b1fb",
-  loaded: "#3e3bb5",
-  sailed: "var(--color-ok)",
-};
+import { STAGE_COLOR } from "../primitives/StatusPill";
 
 /** Legend labels short enough for two columns. */
 const STAGE_LABEL: Record<JobStatus, string> = { ...JOB_STATUS_LABEL, "collection-scheduled": "Scheduled" };

@@ -119,7 +119,8 @@ export interface VaultCard {
   locations: { vaultId: string; label: string }[];
 }
 
-const locationLabel = (l: VaultLocation) => (l.kind === "slot" ? l.slotId : `${l.containerId} #${l.position}`);
+/** Where a vault stands: a slot id such as "C-04-2", or "GRXU-401 #3". */
+export const locationLabel = (l: VaultLocation) => (l.kind === "slot" ? l.slotId : `${l.containerId} #${l.position}`);
 
 /** The compact job card for a clicked vault, or null if there is no such vault. */
 export function inspectVault(state: DepotState, vaultId: string): VaultCard | null {

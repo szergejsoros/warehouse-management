@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
+import { searchDepot } from "@/domain/search";
 import { HOUR } from "@/domain/time";
 import { createDepotStore, STORAGE_KEY } from "./depot-store";
 import { createSafeStorage } from "./safe-storage";
@@ -74,6 +75,13 @@ describe("warehouse view", () => {
     expect(store.getState().ui).toMatchObject({ selectedVaultId: null, vaultColourMode: "status" });
   });
 
+  it("moves to the Warehouse view when a vault is clicked from another view", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().openPanel("jobs");
+    store.getState().selectVault("GRX-24050-V1");
+    expect(store.getState().ui).toMatchObject({ activePreset: "warehouse", panel: null, selectedVaultId: "GRX-24050-V1" });
+  });
+
   it("selects a clicked vault and clears it again", async () => {
     const store = await openApp(fakeLocalStorage());
     store.getState().selectVault("GRX-24050-V1");
@@ -102,6 +110,100 @@ describe("warehouse view", () => {
     store.getState().selectVault("GRX-24050-V1");
     store.getState().resetDemo();
     expect(store.getState().ui.selectedVaultId).toBeNull();
+  });
+});
+
+describe("panels", () => {
+  it("opens the Jobs panel over the current camera view, and closing it goes back to that view", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().setPreset("yard");
+    store.getState().openPanel("jobs");
+    expect(store.getState().ui).toMatchObject({ activePreset: "yard", panel: "jobs" });
+    store.getState().closePanel();
+    expect(store.getState().ui).toMatchObject({ activePreset: "yard", panel: null });
+  });
+
+  it("closes the panel when a camera preset is picked", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().openPanel("crews");
+    store.getState().setPreset("sea");
+    expect(store.getState().ui).toMatchObject({ activePreset: "sea", panel: null });
+  });
+
+  it("opens a job's detail in the Jobs panel, goes back to the list, and reopens on the list", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().openJob("GRX-24089");
+    expect(store.getState().ui).toMatchObject({ panel: "jobs", openJobRef: "GRX-24089" });
+    store.getState().openJob(null);
+    expect(store.getState().ui).toMatchObject({ panel: "jobs", openJobRef: null });
+    store.getState().openJob("GRX-24089");
+    store.getState().closePanel();
+    store.getState().openPanel("jobs");
+    expect(store.getState().ui.openJobRef).toBeNull();
+  });
+
+  it("keeps the clicked vault's card open behind the job detail it links to", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().setPreset("warehouse");
+    store.getState().selectVault("GRX-24089-V1");
+    store.getState().openJob("GRX-24089");
+    store.getState().closePanel();
+    expect(store.getState().ui).toMatchObject({ activePreset: "warehouse", selectedVaultId: "GRX-24089-V1" });
+  });
+});
+
+describe("going to a search result", () => {
+  const pick = (store: ReturnType<typeof createDepotStore>, query: string) =>
+    store.getState().goTo(searchDepot(store.getState().depot, query)[0].target);
+
+  it("flies to a customer's vaults in the warehouse, closing any panel, and inspects their first vault", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().openPanel("jobs");
+    pick(store, "Theo Phillips");
+    const { ui } = store.getState();
+    expect(ui).toMatchObject({ activePreset: "warehouse", panel: null, selectedVaultId: "GRX-24089-V1" });
+    expect(ui.flyTo?.target).toMatchObject({ kind: "vaults", jobRef: "GRX-24089" });
+  });
+
+  it("flies to a container in the bay under the Load Planner", async () => {
+    const store = await openApp(fakeLocalStorage());
+    pick(store, "GRXU-402");
+    expect(store.getState().ui).toMatchObject({
+      activePreset: "load-planner",
+      flyTo: { target: { kind: "container", containerId: "GRXU-402", spot: 1 } },
+    });
+  });
+
+  it("flies again when the same result is picked twice", async () => {
+    const store = await openApp(fakeLocalStorage());
+    pick(store, "GRXU-401");
+    const first = store.getState().ui.flyTo!;
+    pick(store, "GRXU-401");
+    expect(store.getState().ui.flyTo).not.toBe(first);
+  });
+
+  it("shows sea tracking for a sailed container, and the job detail for a job with nothing in the depot", async () => {
+    const store = await openApp(fakeLocalStorage());
+    pick(store, "GRXU-413");
+    expect(store.getState().ui).toMatchObject({ activePreset: "sea", flyTo: null });
+    pick(store, "GRX-24132");
+    expect(store.getState().ui).toMatchObject({ panel: "jobs", openJobRef: "GRX-24132" });
+  });
+
+  it("stays on the search result when one of the highlighted vaults is then clicked", async () => {
+    const store = await openApp(fakeLocalStorage());
+    pick(store, "Theo Phillips");
+    const flyTo = store.getState().ui.flyTo;
+    store.getState().selectVault("GRX-24089-V3");
+    expect(store.getState().ui).toMatchObject({ activePreset: "warehouse", selectedVaultId: "GRX-24089-V3" });
+    expect(store.getState().ui.flyTo).toBe(flyTo);
+  });
+
+  it("stops following the search result once a camera preset is picked", async () => {
+    const store = await openApp(fakeLocalStorage());
+    pick(store, "GRXU-401");
+    store.getState().setPreset("overview");
+    expect(store.getState().ui.flyTo).toBeNull();
   });
 });
 

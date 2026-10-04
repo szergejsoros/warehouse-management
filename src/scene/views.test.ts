@@ -1,26 +1,24 @@
 import { describe, expect, it } from "vitest";
 import type { Preset } from "@/store/depot-store";
-import { CONTAINER_SPOTS, DEPOT, DOCKS, PARKING, ROAD } from "./layout";
-import { CAMERA_DISTANCE, distanceToZoom, viewFor, zoomToDistance } from "./views";
+import { CONTAINER_SPOTS, DEPOT, DOCKS, PARKING, ROAD, slotPosition, type Vec3 } from "./layout";
+import { CAMERA_DISTANCE, distanceToZoom, focusView, viewFor, zoomToDistance, type View } from "./views";
 
 const CAMERA_PRESETS: Preset[] = ["overview", "warehouse", "yard", "load-planner", "sea"];
 const distance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 describe("viewFor", () => {
-  it("gives every camera preset a view within zoom range, and leaves the camera alone for panels", () => {
+  it("gives every camera preset a view within zoom range", () => {
     for (const preset of CAMERA_PRESETS) {
-      const view = viewFor(preset)!;
+      const view = viewFor(preset);
       const d = distance(view.position, view.target);
       expect(d, preset).toBeGreaterThanOrEqual(CAMERA_DISTANCE.min);
       expect(d, preset).toBeLessThanOrEqual(CAMERA_DISTANCE.max);
       expect(view.position[1], preset).toBeGreaterThan(view.target[1]);
     }
-    expect(viewFor("crews")).toBeNull();
-    expect(viewFor("jobs")).toBeNull();
   });
 
   it("aims each preset at a different part of the campus", () => {
-    const targets = CAMERA_PRESETS.map((p) => viewFor(p)!.target);
+    const targets = CAMERA_PRESETS.map((p) => viewFor(p).target);
     for (let i = 0; i < targets.length; i++) {
       for (let j = i + 1; j < targets.length; j++) {
         expect(distance(targets[i], targets[j]), `${CAMERA_PRESETS[i]} vs ${CAMERA_PRESETS[j]}`).toBeGreaterThan(8);
@@ -29,22 +27,58 @@ describe("viewFor", () => {
   });
 
   it("looks at the racks, the yard, the container bay and the road out", () => {
-    const [wx, , wz] = viewFor("warehouse")!.target;
+    const [wx, , wz] = viewFor("warehouse").target;
     expect(wx).toBeGreaterThan(0);
     expect(wx).toBeLessThan(DEPOT.width);
     expect(wz).toBeLessThan(DEPOT.depth);
 
-    const [yx, , yz] = viewFor("yard")!.target;
+    const [yx, , yz] = viewFor("yard").target;
     expect(yx).toBeGreaterThan(DOCKS[0].x0);
     expect(yx).toBeLessThan(PARKING[0].x1);
     expect(yz).toBeLessThan(PARKING[PARKING.length - 1].z1 + 4);
 
-    const [lx, , lz] = viewFor("load-planner")!.target;
+    const [lx, , lz] = viewFor("load-planner").target;
     const [cx, cz] = CONTAINER_SPOTS[0];
     expect(Math.hypot(lx - cx, lz - cz)).toBeLessThan(8);
 
-    const [, , sz] = viewFor("sea")!.target;
+    const [, , sz] = viewFor("sea").target;
     expect(sz).toBeGreaterThanOrEqual(ROAD.z0 - 6);
+  });
+});
+
+/** Angle (degrees) between the camera's line of sight and the line from the camera to `point`. */
+function offAxis({ position, target }: View, point: Vec3) {
+  const sight = target.map((t, i) => t - position[i]);
+  const ray = point.map((p, i) => p - position[i]);
+  const dot = sight.reduce((n, s, i) => n + s * ray[i], 0);
+  return (Math.acos(dot / (Math.hypot(...sight) * Math.hypot(...ray))) * 180) / Math.PI;
+}
+
+describe("focusView", () => {
+  it("flies in close on a single vault, looking down at it", () => {
+    const view = focusView({ kind: "vaults", slotIds: ["E-07-2"] });
+    expect(view.target).toEqual(slotPosition("E-07-2"));
+    expect(view.position[1]).toBeGreaterThan(view.target[1]);
+    const d = distance(view.position, view.target);
+    expect(d).toBeGreaterThanOrEqual(CAMERA_DISTANCE.min);
+    expect(d).toBeLessThan(distance(viewFor("warehouse").position, viewFor("warehouse").target));
+  });
+
+  it("keeps every one of a job's vaults in shot, even when one is out in the quarantine bays", () => {
+    const slotIds = ["A-01-1", "J-13-3", "Q-10"];
+    const view = focusView({ kind: "vaults", slotIds });
+    for (const id of slotIds) expect(offAxis(view, slotPosition(id)), id).toBeLessThan(15);
+    expect(distance(view.position, view.target)).toBeLessThanOrEqual(CAMERA_DISTANCE.max);
+  });
+
+  it("frames a container on its spot in the bay, closer than the Load Planner preset", () => {
+    for (const spot of [0, 1]) {
+      const view = focusView({ kind: "container", spot });
+      const [cx, cz] = CONTAINER_SPOTS[spot];
+      expect(Math.hypot(view.target[0] - cx, view.target[2] - cz)).toBeLessThan(1);
+      const lp = viewFor("load-planner");
+      expect(distance(view.position, view.target)).toBeLessThan(distance(lp.position, lp.target));
+    }
   });
 });
 

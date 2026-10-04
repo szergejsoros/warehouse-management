@@ -4,7 +4,7 @@ import { CameraControls } from "@react-three/drei";
 import { useEffect, useRef } from "react";
 import { Spherical } from "three";
 import { useDepot } from "@/store/provider";
-import { CAMERA_DISTANCE, distanceToZoom, viewFor, zoomToDistance } from "./views";
+import { CAMERA_DISTANCE, distanceToZoom, focusView, viewFor, zoomToDistance } from "./views";
 
 /** Zoom changes smaller than this are the rig hearing its own echo, not a request. */
 const ZOOM_EPSILON = 0.002;
@@ -14,26 +14,28 @@ const spherical = new Spherical();
 const destinationZoom = (controls: CameraControls) => distanceToZoom(controls.getSpherical(spherical, true).radius);
 
 /**
- * Orbit/pan/zoom controls that fly smoothly to the active sidebar preset, and
+ * Orbit/pan/zoom controls that fly smoothly to the active sidebar preset (or
+ * the search result picked within it), and
  * keep the store's zoom level and the camera distance in step both ways: the
  * HUD slider dollies the camera, and wheel zooms and preset flights move the slider.
  */
 export function CameraRig() {
   const ref = useRef<CameraControls>(null);
   const preset = useDepot((s) => s.ui.activePreset);
+  const flyTo = useDepot((s) => s.ui.flyTo);
   const zoom = useDepot((s) => s.ui.zoom);
   const setZoom = useDepot((s) => s.setZoom);
   const placed = useRef(false);
 
   useEffect(() => {
     const controls = ref.current;
-    const view = viewFor(preset);
-    if (!view || !controls) return;
+    if (!controls) return;
+    const view = flyTo ? focusView(flyTo.target) : viewFor(preset);
     // Jump on first mount; fly on every change after that.
     void controls.setLookAt(...view.position, ...view.target, placed.current);
     placed.current = true;
     setZoom(destinationZoom(controls));
-  }, [preset, setZoom]);
+  }, [preset, flyTo, setZoom]);
 
   useEffect(() => {
     const controls = ref.current;

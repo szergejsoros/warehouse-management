@@ -1,7 +1,7 @@
 "use client";
 
-import { Package, X } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { ArrowRight, Package, X } from "lucide-react";
+import { useMemo } from "react";
 import { JOB_STATUS_LABEL } from "@/domain/types";
 import {
   inboundAtDock,
@@ -16,6 +16,7 @@ import { useDepot } from "@/store/provider";
 import { formatNumber, formatSimDay, formatSimTime, plural } from "../format";
 import { Card, CardTitle } from "../primitives/Card";
 import { HatchProgress } from "../primitives/HatchProgress";
+import { useEscape } from "../useEscape";
 
 /** The floating cards of the Warehouse preset (PRD §5). */
 export function WarehouseCards() {
@@ -170,14 +171,12 @@ function VaultJobCard() {
   const depot = useDepot((s) => s.depot);
   const selectedId = useDepot((s) => s.ui.selectedVaultId);
   const selectVault = useDepot((s) => s.selectVault);
+  const openJob = useDepot((s) => s.openJob);
+  // While a panel covers the card, Esc belongs to the panel.
+  const covered = useDepot((s) => s.ui.panel !== null);
   const card = useMemo(() => (selectedId ? inspectVault(depot, selectedId) : null), [depot, selectedId]);
 
-  useEffect(() => {
-    if (!card) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && selectVault(null);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [card, selectVault]);
+  useEscape(card !== null && !covered, () => selectVault(null));
 
   if (!card) return null;
 
@@ -221,6 +220,14 @@ function VaultJobCard() {
           );
         })}
       </ul>
+      <button
+        type="button"
+        onClick={() => openJob(card.ref)}
+        className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-accent py-2 text-xs font-semibold text-white hover:bg-accent/90"
+      >
+        Job details
+        <ArrowRight size={14} />
+      </button>
     </Card>
   );
 }

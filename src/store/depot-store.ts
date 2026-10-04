@@ -1,6 +1,7 @@
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 import { generateSeed } from "@/data/seed";
+import type { SearchTarget } from "@/domain/search";
 import { advance, type SimEvent } from "@/domain/sim";
 import type { DepotState } from "@/domain/types";
 import type { VaultColourMode } from "@/domain/warehouse";
@@ -9,8 +10,14 @@ import type { VaultColourMode } from "@/domain/warehouse";
 const STORAGE_VERSION = 1;
 export const STORAGE_KEY = `grx-relo-depot:v${STORAGE_VERSION}`;
 
-/** Sidebar items; each one is a camera preset, never a route (PRD §5). */
-export type Preset = "overview" | "warehouse" | "yard" | "load-planner" | "sea" | "crews" | "jobs";
+/** Sidebar camera presets; each one flies the camera to an area, never changes route (PRD §5). */
+export type Preset = "overview" | "warehouse" | "yard" | "load-planner" | "sea";
+
+/** Sidebar items that open a frosted-glass panel over the current camera view (PRD §5.1). */
+export type Panel = "crews" | "jobs";
+
+/** A search result the camera can fly to and highlight. */
+export type FlyTarget = Extract<SearchTarget, { kind: "vaults" | "container" }>;
 
 /** Sim minutes per real second (PRD §6.6). */
 export const SIM_SPEEDS = [1, 10, 60] as const;
@@ -20,14 +27,27 @@ export interface DepotStore {
   depot: DepotState;
   ui: {
     activePreset: Preset;
+    /** The panel open over the scene, if any. */
+    panel: Panel | null;
+    /** The job whose detail the Jobs panel shows; null shows the list. */
+    openJobRef: string | null;
     selectedVaultId: string | null;
+    /** The search result the camera last flew to; a new object on every pick, so picking it again flies again. */
+    flyTo: { target: FlyTarget } | null;
     vaultColourMode: VaultColourMode;
     /** Camera zoom, 0 (farthest) to 1 (closest); null until the camera rig first reports it. */
     zoom: number | null;
   };
   clock: { playing: boolean; speed: SimSpeed };
+  /** Flies to a camera preset, closing any panel. */
   setPreset: (preset: Preset) => void;
-  /** The vault clicked in 3D, whose job card is open; null closes it. */
+  openPanel: (panel: Panel) => void;
+  closePanel: () => void;
+  /** Opens a job's detail in the Jobs panel; null goes back to the job list. */
+  openJob: (ref: string | null) => void;
+  /** Takes the user to a picked search result: flies the camera there, or opens the job if it has no place in 3D. */
+  goTo: (target: SearchTarget) => void;
+  /** The vault clicked in 3D, whose job card is open (in the Warehouse view); null closes it. */
   selectVault: (vaultId: string | null) => void;
   setVaultColourMode: (mode: VaultColourMode) => void;
   setZoom: (zoom: number) => void;
@@ -45,7 +65,10 @@ export type DepotStoreApi = ReturnType<typeof createDepotStore>;
 const INITIAL_CLOCK: DepotStore["clock"] = { playing: false, speed: 1 };
 const INITIAL_UI: DepotStore["ui"] = {
   activePreset: "overview",
+  panel: null,
+  openJobRef: null,
   selectedVaultId: null,
+  flyTo: null,
   vaultColourMode: "status",
   zoom: null,
 };
@@ -70,10 +93,34 @@ export function createDepotStore(storage: StateStorage) {
             ui: {
               ...s.ui,
               activePreset: preset,
+              panel: null,
               selectedVaultId: preset === "warehouse" ? s.ui.selectedVaultId : null,
+              flyTo: null,
             },
           })),
-        selectVault: (vaultId) => set((s) => ({ ui: { ...s.ui, selectedVaultId: vaultId } })),
+        openPanel: (panel) => set((s) => ({ ui: { ...s.ui, panel, openJobRef: null } })),
+        closePanel: () => set((s) => ({ ui: { ...s.ui, panel: null, openJobRef: null } })),
+        openJob: (ref) => set((s) => ({ ui: { ...s.ui, panel: "jobs", openJobRef: ref } })),
+        goTo: (target) => {
+          const { setPreset, openJob } = get();
+          switch (target.kind) {
+            case "job":
+              return openJob(target.jobRef);
+            case "sea":
+              return setPreset("sea");
+            case "vaults":
+              setPreset("warehouse");
+              return set((s) => ({ ui: { ...s.ui, selectedVaultId: target.vaultId, flyTo: { target } } }));
+            case "container":
+              setPreset("load-planner");
+              return set((s) => ({ ui: { ...s.ui, flyTo: { target } } }));
+          }
+        },
+        // Already in the Warehouse view, a click keeps the camera where it is, even on a search result.
+        selectVault: (vaultId) => {
+          if (vaultId && get().ui.activePreset !== "warehouse") get().setPreset("warehouse");
+          set((s) => ({ ui: { ...s.ui, selectedVaultId: vaultId } }));
+        },
         setVaultColourMode: (mode) => set((s) => ({ ui: { ...s.ui, vaultColourMode: mode } })),
         setZoom: (zoom) => set((s) => ({ ui: { ...s.ui, zoom: Math.min(1, Math.max(0, zoom)) } })),
         play: () => set((s) => ({ clock: { ...s.clock, playing: true } })),

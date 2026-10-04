@@ -40,7 +40,6 @@ export function Vaults() {
   const mode = useDepot((s) => s.ui.vaultColourMode);
   const selectedId = useDepot((s) => s.ui.selectedVaultId);
   const selectVault = useDepot((s) => s.selectVault);
-  const setPreset = useDepot((s) => s.setPreset);
   const invalidate = useThree((s) => s.invalidate);
   const ref = useRef<InstancedMesh>(null);
 
@@ -69,7 +68,6 @@ export function Vaults() {
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > CLICK_TOLERANCE || e.instanceId === undefined) return;
     e.stopPropagation();
-    setPreset("warehouse");
     selectVault(vaults[e.instanceId].id);
   };
 
