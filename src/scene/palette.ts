@@ -41,5 +41,8 @@ export const TINT_COLOUR: Record<VaultTint, string> = {
 /** Containers take their sailing's colour from the "by sailing" vault key, so the bay and racks agree. */
 export const CONTAINER_COLOUR = [TINT_COLOUR["next-sailing"], TINT_COLOUR["following-sailing"]] as const;
 
+/** The halo around allocated vaults in the racks: a lighter take on the allocated tint. */
+export const GLOW_COLOUR = "#7fd4ff";
+
 /** The clicked vault's job stands out in deep indigo. */
 export const SELECTED_COLOUR = "#3a38a8";

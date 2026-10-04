@@ -3,12 +3,12 @@
 import { Edges } from "@react-three/drei";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { CanvasTexture, Color, Matrix4, SRGBColorSpace, type InstancedMesh } from "three";
+import { AdditiveBlending, CanvasTexture, Color, Matrix4, SRGBColorSpace, Vector3, type InstancedMesh } from "three";
 import { ALL_SLOTS } from "@/domain/slots";
 import { storedVaults } from "@/domain/warehouse";
 import { useDepot } from "@/store/provider";
 import { pointAlong, receivingPath, slotPosition, VAULT_SIZE } from "./layout";
-import { SELECTED_COLOUR, TINT_COLOUR } from "./palette";
+import { GLOW_COLOUR, SELECTED_COLOUR, TINT_COLOUR } from "./palette";
 
 /** A click that moved further than this (px) was a camera drag, not a pick. */
 export const CLICK_TOLERANCE = 4;
@@ -18,6 +18,9 @@ export const VAULT_BOX = [VAULT_SIZE.width, VAULT_SIZE.height, VAULT_SIZE.depth]
 /** Seconds a received vault takes from the dock to its slot, and between one vault setting off and the next. */
 const ARRIVAL_SECONDS = 2.4;
 const ARRIVAL_STAGGER = 0.7;
+
+/** How much larger than its vault an allocated vault's glow shell is. */
+const GLOW_SCALE = new Vector3(1.14, 1.14, 1.14);
 
 const matrix = new Matrix4();
 const colour = new Color();
@@ -59,6 +62,7 @@ export function Vaults() {
   useEffect(() => () => texture.dispose(), [texture]);
 
   const selected = vaults.find((v) => v.id === selectedId);
+  const glowing = useMemo(() => vaults.filter((v) => v.glow).map((v) => v.slotId), [vaults]);
 
   useLayoutEffect(() => {
     const mesh = ref.current!;
@@ -132,6 +136,7 @@ export function Vaults() {
         <boxGeometry args={VAULT_BOX} />
         <meshStandardMaterial map={texture} roughness={0.85} />
       </instancedMesh>
+      <AllocatedGlow slotIds={glowing} />
       {selected && (
         <mesh position={slotPosition(selected.slotId)} scale={1.12} raycast={() => null}>
           <boxGeometry args={VAULT_BOX} />
@@ -140,5 +145,35 @@ export function Vaults() {
         </mesh>
       )}
     </>
+  );
+}
+
+/** A soft additive shell around each vault allocated to a container, so the load stands out in the racks (PRD §6.3). */
+function AllocatedGlow({ slotIds }: { slotIds: string[] }) {
+  const invalidate = useThree((s) => s.invalidate);
+  const ref = useRef<InstancedMesh>(null);
+
+  useLayoutEffect(() => {
+    const mesh = ref.current!;
+    slotIds.forEach((slotId, i) =>
+      mesh.setMatrixAt(i, matrix.makeTranslation(...slotPosition(slotId)).scale(GLOW_SCALE)),
+    );
+    mesh.count = slotIds.length;
+    mesh.instanceMatrix.needsUpdate = true;
+    invalidate();
+  }, [slotIds, invalidate]);
+
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, ALL_SLOTS.length]} raycast={() => null} renderOrder={1}>
+      <boxGeometry args={VAULT_BOX} />
+      <meshBasicMaterial
+        color={GLOW_COLOUR}
+        transparent
+        opacity={0.45}
+        blending={AdditiveBlending}
+        depthWrite={false}
+        toneMapped={false}
+      />
+    </instancedMesh>
   );
 }

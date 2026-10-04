@@ -57,6 +57,8 @@ export interface StoredVault {
   jobRef: string;
   slotId: string;
   tint: VaultTint;
+  /** Allocated to a container: the vault glows in the racks until it is loaded (PRD §6.3). */
+  glow: boolean;
 }
 
 const SAILING_TINTS = ["next-sailing", "following-sailing"] as const;
@@ -84,7 +86,7 @@ export function storedVaults(state: DepotState, mode: VaultColourMode): StoredVa
           : job.status === "allocated"
             ? "allocated"
             : "stored";
-    return [{ id: vault.id, jobRef: vault.jobRef, slotId, tint }];
+    return [{ id: vault.id, jobRef: vault.jobRef, slotId, tint, glow: job.status === "allocated" }];
   });
 }
 

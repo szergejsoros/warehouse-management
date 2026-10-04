@@ -1,4 +1,4 @@
-import { fillStats } from "./consolidation";
+import { fillStats, isOverweight } from "./consolidation";
 import { findConflicts, type Conflict } from "./scheduling";
 import { locateContainer, locateJob, type SearchTarget } from "./search";
 import { DAY, HOUR } from "./time";
@@ -63,6 +63,19 @@ function damageAlerts(state: DepotState): Alert[] {
     }));
 }
 
+/** Containers not yet sailed whose vaults weigh more than their max payload. */
+function overweightAlerts(state: DepotState): Alert[] {
+  return state.containers
+    .filter((c) => c.status !== "sailed" && isOverweight(c, fillStats(state, c.id)))
+    .map((c) => ({
+      id: `overweight:${c.id}`,
+      type: "overweight",
+      severity: "critical",
+      target: { kind: "container", id: c.id },
+      createdAt: state.simTime,
+    }));
+}
+
 const schedulingAlertId = (conflict: Conflict) => `scheduling-conflict:${conflict.id}`;
 
 /** The scheduling conflict a "Scheduling conflict" alert was raised for. */
@@ -87,7 +100,13 @@ function schedulingAlerts(state: DepotState): Alert[] {
 
 /** The alerts active at the current sim time (PRD §6.5): critical ones first, then the most recent. */
 export function deriveAlerts(state: DepotState): Alert[] {
-  return [...cutoffAlerts(state), ...schedulingAlerts(state), ...longStorageAlerts(state), ...damageAlerts(state)].sort(
+  return [
+    ...cutoffAlerts(state),
+    ...overweightAlerts(state),
+    ...schedulingAlerts(state),
+    ...longStorageAlerts(state),
+    ...damageAlerts(state),
+  ].sort(
     (a, b) => Number(b.severity === "critical") - Number(a.severity === "critical") || b.createdAt - a.createdAt,
   );
 }

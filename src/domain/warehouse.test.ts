@@ -68,6 +68,16 @@ describe("storedVaults on the seed scenario", () => {
   });
 });
 
+describe("storedVaults glow", () => {
+  it("makes the 10 allocated vaults glow in either colour mode, and nothing else", () => {
+    for (const mode of ["status", "sailing"] as const) {
+      const glowing = storedVaults(seed, mode).filter((v) => v.glow);
+      expect(glowing).toHaveLength(10);
+      expect(glowing.every((v) => seed.jobs.find((j) => j.ref === v.jobRef)!.status === "allocated")).toBe(true);
+    }
+  });
+});
+
 describe("inspectVault", () => {
   it("opens the card of the job the vault belongs to, with where all its vaults are", () => {
     const damaged = seed.jobs.find((j) => j.damage)!;

@@ -1,8 +1,103 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
-import { containerPositions } from "./consolidation";
+import { allocateJob, containerPositions, fillStats, readyJobs, releaseJob, suggestLoad } from "./consolidation";
+import type { DepotState } from "./types";
 
 const seed = generateSeed();
+
+describe("fillStats", () => {
+  it("measures GRXU-401's allocated vaults: 43.7 m³ of 56 is 78%, 7 of 8 positions", () => {
+    const fill = fillStats(seed, "GRXU-401");
+    expect(fill.cargoM3).toBeCloseTo(43.7);
+    expect(fill.fillPct).toBeCloseTo(78.04, 1);
+    expect(fill.positionsUsed).toBe(7);
+  });
+
+  it("weighs every allocated vault's gross kg", () => {
+    const refs = new Set(seed.jobs.filter((j) => j.containerId === "GRXU-402").map((j) => j.ref));
+    const vaults = seed.vaults.filter((v) => refs.has(v.jobRef));
+    expect(vaults).toHaveLength(3);
+    const heavy = { ...seed, vaults: seed.vaults.map((v) => (refs.has(v.jobRef) ? { ...v, grossKg: 900 } : v)) };
+    expect(fillStats(heavy, "GRXU-402").grossKg).toBe(2700);
+  });
+
+  it("is empty for a container with nothing allocated", () => {
+    const empty = { ...seed, jobs: seed.jobs.map((j) => (j.containerId === "GRXU-402" ? { ...j, containerId: null, status: "in-warehouse" as const } : j)) };
+    expect(fillStats(empty, "GRXU-402")).toEqual({ cargoM3: 0, fillPct: 0, grossKg: 0, positionsUsed: 0 });
+  });
+});
+
+describe("suggestLoad", () => {
+  it("tops GRXU-401 up to at least 90% within 8 positions and 26,500 kg", () => {
+    const fill = fillStats(suggestLoad(seed, "GRXU-401"), "GRXU-401");
+    expect(fill.fillPct).toBeGreaterThanOrEqual(90);
+    expect(fill.positionsUsed).toBeLessThanOrEqual(8);
+    expect(fill.grossKg).toBeLessThanOrEqual(26_500);
+  });
+
+  it("keeps what is already allocated and marks the added jobs Allocated", () => {
+    const before = seed.jobs.filter((j) => j.containerId === "GRXU-401").map((j) => j.ref);
+    const after = suggestLoad(seed, "GRXU-401");
+    const added = after.jobs.filter((j) => j.containerId === "GRXU-401" && !before.includes(j.ref));
+    expect(after.jobs.filter((j) => before.includes(j.ref)).every((j) => j.containerId === "GRXU-401")).toBe(true);
+    expect(added.length).toBeGreaterThan(0);
+    expect(added.every((j) => j.status === "allocated")).toBe(true);
+  });
+
+  it("takes the oldest jobs in storage first", () => {
+    // Four one-vault jobs, received on days 1–4; room for two.
+    const state = world([
+      { ref: "J-NEW", day: 4, vaults: [[5, 500]] },
+      { ref: "J-OLDEST", day: 1, vaults: [[5, 500]] },
+      { ref: "J-NEWER", day: 3, vaults: [[5, 500]] },
+      { ref: "J-OLDER", day: 2, vaults: [[5, 500]] },
+    ], { positions: 2 });
+    expect(allocated(suggestLoad(state, "BOX"))).toEqual(["J-OLDEST", "J-OLDER"]);
+  });
+
+  it("never splits a job: one that doesn't fit whole is skipped for a younger one that does", () => {
+    const state = world([
+      { ref: "J-OLD-PAIR", day: 1, vaults: [[5, 500], [5, 500]] },
+      { ref: "J-SINGLE", day: 2, vaults: [[5, 500]] },
+    ], { positions: 1 });
+    const after = suggestLoad(state, "BOX");
+    expect(allocated(after)).toEqual(["J-SINGLE"]);
+    expect(after.jobs.find((j) => j.ref === "J-OLD-PAIR")!.status).toBe("in-warehouse");
+  });
+
+  it("skips a job that would take the container over its max payload", () => {
+    const state = world([
+      { ref: "J-HEAVY", day: 1, vaults: [[5, 900]] },
+      { ref: "J-LIGHT", day: 2, vaults: [[5, 400]] },
+    ], { maxPayloadKg: 800 });
+    expect(allocated(suggestLoad(state, "BOX"))).toEqual(["J-LIGHT"]);
+  });
+
+  it("skips a job that would take the container over its nominal m³", () => {
+    const state = world([
+      { ref: "J-BULKY", day: 1, vaults: [[7, 500]] },
+      { ref: "J-SMALL", day: 2, vaults: [[4, 500]] },
+    ], { nominalM3: 6 });
+    expect(allocated(suggestLoad(state, "BOX"))).toEqual(["J-SMALL"]);
+  });
+
+  it("leaves jobs allocated to another container, and quarantined goods, where they are", () => {
+    const state = world([
+      { ref: "J-ELSEWHERE", day: 1, vaults: [[5, 500]], containerId: "OTHER" },
+      { ref: "J-HELD", day: 2, vaults: [[5, 500]], quarantine: true },
+      { ref: "J-READY", day: 3, vaults: [[5, 500]] },
+    ]);
+    const after = suggestLoad(state, "BOX");
+    expect(allocated(after)).toEqual(["J-READY"]);
+    expect(after.jobs.find((j) => j.ref === "J-ELSEWHERE")!.containerId).toBe("OTHER");
+  });
+
+  it("refuses a container that is no longer open", () => {
+    const state = world([{ ref: "J", day: 1, vaults: [[5, 500]] }]);
+    const loaded = { ...state, containers: state.containers.map((c) => ({ ...c, status: "loaded" as const })) };
+    expect(() => suggestLoad(loaded, "BOX")).toThrow();
+  });
+});
 
 describe("containerPositions", () => {
   it("plans GRXU-401's 7 allocated vaults into positions 1–7, leaving 8 empty", () => {
@@ -53,3 +148,128 @@ describe("containerPositions", () => {
 function allocatedJobRef(containerId: string) {
   return seed.jobs.find((j) => j.containerId === containerId)!.ref;
 }
+
+describe("readyJobs", () => {
+  const state = () =>
+    world([
+      { ref: "J-MID", day: 2, vaults: [[6, 500], [6, 500]] },
+      { ref: "J-OLD", day: 1, vaults: [[4, 500]] },
+      { ref: "J-BIG", day: 3, vaults: [[7, 500], [7, 500], [7, 500]] },
+      { ref: "J-OUT", day: 0, vaults: [[5, 500]], containerId: "BOX" },
+    ]);
+
+  it("lists unallocated jobs longest in storage first, with their m³, kg and vaults", () => {
+    expect(readyJobs(state()).map((j) => [j.ref, j.cargoM3, j.grossKg, j.vaultCount])).toEqual([
+      ["J-OLD", 4, 500, 1],
+      ["J-MID", 12, 1000, 2],
+      ["J-BIG", 21, 1500, 3],
+    ]);
+  });
+
+  it("sorts largest first by m³", () => {
+    expect(readyJobs(state(), "m3").map((j) => j.ref)).toEqual(["J-BIG", "J-MID", "J-OLD"]);
+  });
+
+  it("leaves out the seed's damaged job, whose vault is in quarantine", () => {
+    const damaged = seed.jobs.find((j) => j.damage)!;
+    expect(readyJobs(seed).some((j) => j.ref === damaged.ref)).toBe(false);
+    expect(readyJobs(seed).length).toBe(seed.jobs.filter((j) => j.status === "in-warehouse").length - 1);
+  });
+});
+
+describe("allocateJob", () => {
+  it("allocates a ready job to a container", () => {
+    const after = allocateJob(world([{ ref: "J", day: 1, vaults: [[5, 500]] }]), "J", "BOX");
+    expect(after.jobs[0]).toMatchObject({ status: "allocated", containerId: "BOX" });
+  });
+
+  it("moves an allocated job to the other container, updating both", () => {
+    // GRXU-401's second job: 3 vaults, 18.7 m³.
+    const moved = seed.jobs.filter((j) => j.containerId === "GRXU-401")[1];
+    const after = allocateJob(seed, moved.ref, "GRXU-402");
+    expect(fillStats(after, "GRXU-401").positionsUsed).toBe(4);
+    expect(fillStats(after, "GRXU-401").cargoM3).toBeCloseTo(25);
+    expect(fillStats(after, "GRXU-402").positionsUsed).toBe(6);
+    expect(fillStats(after, "GRXU-402").cargoM3).toBeCloseTo(36.1);
+  });
+
+  it("refuses a job that needs more vault positions than are free", () => {
+    const state = world([{ ref: "J", day: 1, vaults: [[5, 500], [5, 500]] }], { positions: 1 });
+    expect(() => allocateJob(state, "J", "BOX")).toThrow();
+  });
+
+  it("lets a job take the container over its max payload, which raises an overweight alert", () => {
+    const after = allocateJob(world([{ ref: "J", day: 1, vaults: [[5, 900]] }], { maxPayloadKg: 800 }), "J", "BOX");
+    expect(after.jobs[0].containerId).toBe("BOX");
+  });
+
+  it("refuses quarantined goods, a job that isn't in store, and a container that isn't open", () => {
+    const state = world([
+      { ref: "J-HELD", day: 1, vaults: [[5, 500]], quarantine: true },
+      { ref: "J-READY", day: 2, vaults: [[5, 500]] },
+    ]);
+    expect(() => allocateJob(state, "J-HELD", "BOX")).toThrow();
+    const sailed = { ...state, jobs: state.jobs.map((j) => ({ ...j, status: "sailed" as const })) };
+    expect(() => allocateJob(sailed, "J-READY", "BOX")).toThrow();
+    const loaded = { ...state, containers: state.containers.map((c) => ({ ...c, status: "loaded" as const })) };
+    expect(() => allocateJob(loaded, "J-READY", "BOX")).toThrow();
+  });
+});
+
+describe("releaseJob", () => {
+  it("takes an allocated job back to the ready list", () => {
+    const after = releaseJob(world([{ ref: "J", day: 1, vaults: [[5, 500]], containerId: "BOX" }]), "J");
+    expect(after.jobs[0]).toMatchObject({ status: "in-warehouse", containerId: null });
+    expect(readyJobs(after).map((j) => j.ref)).toEqual(["J"]);
+  });
+
+  it("refuses a job that isn't allocated", () => {
+    expect(() => releaseJob(world([{ ref: "J", day: 1, vaults: [[5, 500]] }]), "J")).toThrow();
+  });
+});
+
+interface JobSpec {
+  ref: string;
+  /** Day received; lower is older. */
+  day: number;
+  /** [cargo m³, gross kg] per vault. */
+  vaults: [number, number][];
+  containerId?: string;
+  quarantine?: boolean;
+}
+
+/** A small depot of stored jobs and one open container "BOX" (8 positions, 56 m³, 26,500 kg unless overridden). */
+function world(specs: JobSpec[], box: { positions?: number; nominalM3?: number; maxPayloadKg?: number } = {}): DepotState {
+  const base = seed.containers.find((c) => c.id === "GRXU-401")!;
+  return {
+    ...seed,
+    jobs: specs.map((s) => ({
+      ...seed.jobs[0],
+      ref: s.ref,
+      status: s.containerId ? "allocated" : "in-warehouse",
+      receivedAt: Date.UTC(2026, 8, s.day),
+      containerId: s.containerId ?? null,
+      vaultCount: s.vaults.length,
+    })),
+    vaults: specs.flatMap((s, j) =>
+      s.vaults.map(([cargoM3, grossKg], i) => ({
+        id: `${s.ref}-V${i + 1}`,
+        jobRef: s.ref,
+        location: { kind: "slot" as const, slotId: s.quarantine ? `Q-0${i + 1}` : `C-${String(j + 1).padStart(2, "0")}-${i + 1}` },
+        cargoM3,
+        grossKg,
+      })),
+    ),
+    containers: [
+      { ...base, id: "BOX", ...box },
+      { ...base, id: "OTHER" },
+    ],
+  };
+}
+
+/** Jobs allocated to "BOX", oldest first. */
+const allocated = (state: DepotState) =>
+  state.jobs
+    .filter((j) => j.containerId === "BOX")
+    .sort((a, b) => a.receivedAt! - b.receivedAt!)
+    .map((j) => j.ref);

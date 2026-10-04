@@ -2,6 +2,7 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import { createStore } from "zustand/vanilla";
 import { generateSeed } from "@/data/seed";
 import type { AlertTarget } from "@/domain/alerts";
+import { allocateJob, releaseJob, suggestLoad } from "@/domain/consolidation";
 import { dockStatus } from "@/domain/fleet";
 import {
   pickSlot,
@@ -59,6 +60,8 @@ export interface DepotStore {
     receiving: Receiving | null;
     /** Vaults just received, which the 3D carries in from their dock; a new object on every receipt. */
     arrival: { vaultIds: string[]; dock: number } | null;
+    /** The container the Load Planner shows; null is whichever container sails next. */
+    plannerContainerId: string | null;
   };
   clock: { playing: boolean; speed: SimSpeed };
   /** Flies to a camera preset, closing any panel. */
@@ -95,6 +98,13 @@ export interface DepotStore {
   /** Receives the job as planned; false if the plan no longer fits the depot. */
   confirmReceiving: () => boolean;
   cancelReceiving: () => void;
+  selectPlannerContainer: (containerId: string) => void;
+  /** Load Planner (PRD §6.3): tops a container up with the oldest ready jobs that fit. */
+  suggestLoad: (containerId: string) => boolean;
+  /** Drops a job on a container, from the ready list or the other container; false if it can't go there. */
+  allocateJob: (jobRef: string, containerId: string) => boolean;
+  /** Drops an allocated job back on the ready list. */
+  releaseJob: (jobRef: string) => boolean;
   play: () => void;
   pause: () => void;
   setSpeed: (speed: SimSpeed) => void;
@@ -117,6 +127,7 @@ const INITIAL_UI: DepotStore["ui"] = {
   zoom: null,
   receiving: null,
   arrival: null,
+  plannerContainerId: null,
 };
 
 /** What is saved: the depot, and the clock speed. The clock always reopens paused. */
@@ -239,6 +250,10 @@ export function createDepotStore(storage: StateStorage) {
             return true;
           },
           cancelReceiving: () => set((s) => ({ ui: { ...s.ui, receiving: null } })),
+          selectPlannerContainer: (containerId) => set((s) => ({ ui: { ...s.ui, plannerContainerId: containerId } })),
+          suggestLoad: (containerId) => edit((d) => suggestLoad(d, containerId)),
+          allocateJob: (jobRef, containerId) => edit((d) => allocateJob(d, jobRef, containerId)),
+          releaseJob: (jobRef) => edit((d) => releaseJob(d, jobRef)),
           play: () => set((s) => ({ clock: { ...s.clock, playing: true } })),
           pause: () => set((s) => ({ clock: { ...s.clock, playing: false } })),
           setSpeed: (speed) => set((s) => ({ clock: { ...s.clock, speed } })),

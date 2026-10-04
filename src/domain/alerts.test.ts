@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
 import { deriveAlerts, locateAlert } from "./alerts";
+import { fillStats } from "./consolidation";
 import { DAY, HOUR, MINUTE } from "./time";
-import type { DepotState, Job } from "./types";
+import type { Container, DepotState, Job } from "./types";
 
 const seed = generateSeed();
 
@@ -109,6 +110,37 @@ describe("damage alerts", () => {
     expect(ofType(withJob(seed, damaged.ref, { status: "allocated" }), "damage")).toHaveLength(1);
     expect(ofType(withJob(seed, damaged.ref, { status: "loaded" }), "damage")).toHaveLength(1);
     expect(ofType(withJob(seed, damaged.ref, { status: "sailed" }), "damage")).toEqual([]);
+  });
+});
+
+describe("overweight alerts", () => {
+  const grxu402Kg = fillStats(seed, "GRXU-402").grossKg;
+  /** The seed with GRXU-402's max payload set to `kg` and its status to `status`. */
+  const payload = (kg: number, status: Container["status"] = "open"): DepotState => ({
+    ...seed,
+    containers: seed.containers.map((c) => (c.id === "GRXU-402" ? { ...c, maxPayloadKg: kg, status } : c)),
+  });
+
+  it("raises nothing for the seed's containers, all within 26,500 kg", () => {
+    expect(ofType(seed, "overweight")).toEqual([]);
+  });
+
+  it("flags a container over its max payload as critical, but not one exactly at it", () => {
+    expect(ofType(payload(grxu402Kg - 1), "overweight")).toEqual([
+      {
+        id: "overweight:GRXU-402",
+        type: "overweight",
+        severity: "critical",
+        target: { kind: "container", id: "GRXU-402" },
+        createdAt: seed.simTime,
+      },
+    ]);
+    expect(ofType(payload(grxu402Kg), "overweight")).toEqual([]);
+  });
+
+  it("stays on a loaded container, and clears once it has sailed", () => {
+    expect(ofType(payload(grxu402Kg - 1, "loaded"), "overweight")).toHaveLength(1);
+    expect(ofType(payload(grxu402Kg - 1, "sailed"), "overweight")).toEqual([]);
   });
 });
 

@@ -402,3 +402,42 @@ describe("receiving", () => {
     expect(store.getState().ui.receiving).toBeNull();
   });
 });
+
+describe("load planner", () => {
+  const grxu401Refs = (store: ReturnType<typeof createDepotStore>) =>
+    store.getState().depot.jobs.filter((j) => j.containerId === "GRXU-401").map((j) => j.ref);
+
+  it("plans the next sailing's container until another one is picked", async () => {
+    const store = await openApp(fakeLocalStorage());
+    // null: whichever container sails next.
+    expect(store.getState().ui.plannerContainerId).toBeNull();
+    store.getState().selectPlannerContainer("GRXU-402");
+    expect(store.getState().ui.plannerContainerId).toBe("GRXU-402");
+  });
+
+  it("suggests a load on GRXU-401 that takes the top bar's fill to at least 90%", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().suggestLoad("GRXU-401");
+    expect(deriveKpis(store.getState().depot).nextSailing!.fillPct).toBeGreaterThanOrEqual(90);
+  });
+
+  it("drags a job from GRXU-401 to GRXU-402, updating the top bar's fill", async () => {
+    const store = await openApp(fakeLocalStorage());
+    const [, moved] = grxu401Refs(store);
+    expect(store.getState().allocateJob(moved, "GRXU-402")).toBe(true);
+    expect(grxu401Refs(store)).not.toContain(moved);
+    expect(Math.round(deriveKpis(store.getState().depot).nextSailing!.fillPct)).toBe(45); // 25.0 of 56 m³
+  });
+
+  it("drags a job back to the ready list, and refuses a drop that doesn't fit", async () => {
+    const store = await openApp(fakeLocalStorage());
+    const [first] = grxu401Refs(store);
+    expect(store.getState().releaseJob(first)).toBe(true);
+    expect(store.getState().depot.jobs.find((j) => j.ref === first)!.status).toBe("in-warehouse");
+    const four = store.getState().depot.jobs.find((j) => j.status === "in-warehouse" && j.vaultCount === 4 && j.ref !== first)!;
+    store.getState().allocateJob(first, "GRXU-401");
+    const before = store.getState().depot;
+    expect(store.getState().allocateJob(four.ref, "GRXU-401")).toBe(false);
+    expect(store.getState().depot).toBe(before);
+  });
+});

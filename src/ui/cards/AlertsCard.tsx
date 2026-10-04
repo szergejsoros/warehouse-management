@@ -8,7 +8,7 @@ import { conflictMessage } from "@/domain/scheduling";
 import { DAY } from "@/domain/time";
 import { ALERT_TYPE_LABEL, type Alert, type DepotState } from "@/domain/types";
 import { useDepot } from "@/store/provider";
-import { formatCountdown, formatSimDay } from "../format";
+import { formatCountdown, formatNumber, formatSimDay } from "../format";
 import { Card, CardTitle } from "../primitives/Card";
 
 /** The alerts active now, recomputed whenever the depot changes. */
@@ -32,6 +32,10 @@ function alertDetail(state: DepotState, alert: Alert): string {
       if (!conflict) return "";
       const first = state.jobs.find((j) => j.ref === conflict.jobRefs[0])!;
       return `${conflictMessage(state, conflict)} · ${formatSimDay(first.collection!.start)}`;
+    }
+    case "overweight": {
+      const container = state.containers.find((c) => c.id === alert.target.id)!;
+      return `${formatNumber(fillStats(state, container.id).grossKg)} / ${formatNumber(container.maxPayloadKg)} kg`;
     }
     case "long-storage":
       return `${job?.customer} · ${Math.floor((state.simTime - job!.receivedAt!) / DAY)} days`;
