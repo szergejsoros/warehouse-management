@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { dockStatus } from "@/domain/fleet";
 import { useDepot } from "@/store/provider";
 import { Block } from "./Block";
-import { DEPOT, DOCKS, FENCE_Z, GATE, PARKING, ROAD, SITE, TREES, type Footprint, type Vec3 } from "./layout";
+import { DEPOT, DOCK_HEIGHT, DOCKS, FENCE_Z, GATE, PARKING, ROAD, SITE, TREES, type Footprint, type Vec3 } from "./layout";
 import { PALETTE } from "./palette";
 import { StaticInstances } from "./StaticInstances";
 import { Trucks } from "./Trucks";
@@ -20,7 +20,6 @@ function Ground({ area, color, lift = 0 }: { area: Footprint; color: string; lif
   return <Block position={centre(area, lift - 0.05)} size={[area.x1 - area.x0, 0.1, area.z1 - area.z0]} color={color} />;
 }
 
-const DOCK_HEIGHT = 1.2;
 const DOOR_HEIGHT = 4.6;
 
 /** A raised dock apron with a door frame on the cut-down wall and a lamp: green free, orange busy. */

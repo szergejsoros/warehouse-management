@@ -17,10 +17,12 @@ import { formatNumber, formatSimDay, formatSimTime, plural } from "../format";
 import { Card, CardTitle } from "../primitives/Card";
 import { HatchProgress } from "../primitives/HatchProgress";
 import { useEscape } from "../useEscape";
+import { ReceivingCard } from "./ReceivingCard";
 
 /** The floating cards of the Warehouse preset (PRD §5). */
 export function WarehouseCards() {
   const active = useDepot((s) => s.ui.activePreset === "warehouse");
+  const receiving = useDepot((s) => s.ui.receiving !== null);
   if (!active) return null;
 
   return (
@@ -30,8 +32,14 @@ export function WarehouseCards() {
         <InboundAtDockCard />
       </div>
       <div className="absolute bottom-4 left-[84px] z-10 flex flex-col gap-3">
-        <VaultJobCard />
-        <VaultColourCard />
+        {receiving ? (
+          <ReceivingCard />
+        ) : (
+          <>
+            <VaultJobCard />
+            <VaultColourCard />
+          </>
+        )}
       </div>
     </>
   );
@@ -77,6 +85,8 @@ function RackOccupancyCard() {
 function InboundAtDockCard() {
   const depot = useDepot((s) => s.depot);
   const jobs = useMemo(() => inboundAtDock(depot), [depot]);
+  const receivingRef = useDepot((s) => s.ui.receiving?.plan.jobRef ?? null);
+  const startReceiving = useDepot((s) => s.startReceiving);
 
   return (
     <Card className="w-72 p-4">
@@ -94,17 +104,26 @@ function InboundAtDockCard() {
                 <Package size={15} />
               </span>
               <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                <span className="font-semibold">{job.ref}</span>
-                <span className="truncate text-[11px] text-muted">{job.customer}</span>
-              </span>
-              <span className="flex flex-col text-right text-[11px] leading-tight whitespace-nowrap text-muted tabular-nums">
-                <span className="font-medium text-ink">
+                <span className="flex items-baseline gap-1.5">
+                  <span className="shrink-0 font-semibold whitespace-nowrap">{job.ref}</span>
+                  <span className="truncate text-[11px] text-muted">{job.customer}</span>
+                </span>
+                <span className="text-[11px] font-medium tabular-nums">
                   {plural(job.vaultCount, "vault")} · {formatNumber(job.surveyM3)} m³
                 </span>
-                <span>
+                <span className="text-[11px] text-muted tabular-nums">
                   {formatSimDay(job.collectedAt)} {formatSimTime(job.collectedAt)}
                 </span>
               </span>
+              <button
+                type="button"
+                onClick={() => startReceiving(job.ref)}
+                disabled={receivingRef === job.ref}
+                aria-label={`Receive ${job.ref}`}
+                className="rounded-lg bg-accent px-2 py-1 text-[11px] font-semibold text-white hover:bg-accent/90 disabled:bg-accent-soft disabled:text-accent"
+              >
+                {receivingRef === job.ref ? "Receiving" : "Receive"}
+              </button>
             </li>
           ))}
         </ul>

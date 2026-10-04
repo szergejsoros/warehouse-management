@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, Crosshair } from "lucide-react";
+import { AlertTriangle, ArrowDown, ArrowLeft, ArrowUp, Check, Crosshair, PackageCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import { jobDetail, listJobs, LONG_STORAGE_DAYS, type JobListQuery, type JobSortKey, type StepperStep } from "@/domain/jobs";
 import { JOB_STAGES, jobsByStage } from "@/domain/overview";
@@ -170,6 +170,7 @@ function JobDetailView({ jobRef }: { jobRef: string }) {
   const depot = useDepot((s) => s.depot);
   const openJob = useDepot((s) => s.openJob);
   const goTo = useDepot((s) => s.goTo);
+  const startReceiving = useDepot((s) => s.startReceiving);
   const detail = useMemo(() => jobDetail(depot, jobRef), [depot, jobRef]);
 
   if (!detail) {
@@ -199,6 +200,16 @@ function JobDetailView({ jobRef }: { jobRef: string }) {
           </span>
         )}
         <span className="ml-auto" />
+        {job.status === "collected" && (
+          <button
+            type="button"
+            onClick={() => startReceiving(job.ref)}
+            className="flex items-center gap-1.5 rounded-xl bg-accent px-3 py-2 text-xs font-semibold text-white hover:bg-accent/90"
+          >
+            <PackageCheck size={14} />
+            Receive
+          </button>
+        )}
         {target.kind !== "job" && (
           <button
             type="button"

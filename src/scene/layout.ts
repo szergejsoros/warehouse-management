@@ -69,6 +69,8 @@ export interface Footprint {
 export const SITE: Footprint = { x0: -8, z0: -8, x1: 76, z1: 58 };
 
 const DOCK_DEPTH = 3;
+/** Height of a loading dock's raised apron. */
+export const DOCK_HEIGHT = 1.2;
 const DOCK_WIDTH = 4;
 const yardWall = DEPOT.width + DEPOT.wallThickness;
 
@@ -90,6 +92,51 @@ export const PARKING: Footprint[] = [3, 7.5, 12, 16.5].map((z) => ({
   x1: 48 + BAY_LENGTH,
   z1: z + BAY_WIDTH_PARKING / 2,
 }));
+
+/** The aisle in front of rack `rackIndex`, between it and the next rack (or the quarantine row). */
+const aisleZ = (rackIndex: number) => rackCentreZ(rackIndex) + RACK.pitch / 2;
+/** Where received vaults come down off the dock, just inside its door and clear of the rack ends. */
+const RECEIVING_X = DEPOT.width - 2;
+
+/**
+ * The way a received vault is carried from `dock` (1-based) to `slotId`: off
+ * the apron in at the door, down the clear floor past the rack ends, along
+ * the aisle in front of its rack, up to its level and in. Quarantine bays are
+ * reached along the aisle in front of rack J.
+ */
+export function receivingPath(dock: number, slotId: string): Vec3[] {
+  const slot = slotById(slotId);
+  if (!slot) throw new Error(`Unknown slot ${slotId}`);
+  const { x0, x1, z0, z1 } = DOCKS[dock - 1];
+  const doorZ = (z0 + z1) / 2;
+  const [x, y, z] = slotPosition(slotId);
+  const aisle = aisleZ(slot.kind === "rack" ? RACKS.indexOf(slot.rack) : RACKS.length - 1);
+  const floor = VAULT_SIZE.height / 2;
+  const path: Vec3[] = [
+    [(x0 + x1) / 2, DOCK_HEIGHT + floor, doorZ],
+    [RECEIVING_X, floor, doorZ],
+    [RECEIVING_X, floor, aisle],
+    [x, floor, aisle],
+    [x, y, aisle],
+    [x, y, z],
+  ];
+  // A floor bay needs no lift: drop the zero-length leg.
+  return path.filter((p, i) => i === 0 || p.some((v, k) => v !== path[i - 1][k]));
+}
+
+/** The point a share `t` (0–1) of the way along `path` by length; before or past it, its first or last point. */
+export function pointAlong(path: Vec3[], t: number): Vec3 {
+  const legs = path.slice(1).map((b, i) => Math.hypot(...b.map((v, k) => v - path[i][k])));
+  let rest = Math.min(Math.max(t, 0), 1) * legs.reduce((sum, l) => sum + l, 0);
+  for (let i = 0; i < legs.length; i++) {
+    if (rest <= legs[i] && legs[i] > 0) {
+      const [a, b] = [path[i], path[i + 1]];
+      return a.map((v, k) => v + (b[k] - v) * (rest / legs[i])) as Vec3;
+    }
+    rest -= legs[i];
+  }
+  return path[path.length - 1];
+}
 
 /** Outside of a 40ft high-cube container (metres). */
 export const CONTAINER = { length: 12.2, width: 2.44, height: 2.9, floor: 0.15 };

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
+import { deriveAlerts } from "@/domain/alerts";
+import { deriveKpis } from "@/domain/kpis";
+import { nearestFreeSlots } from "@/domain/receiving";
 import { searchDepot } from "@/domain/search";
 import { HOUR } from "@/domain/time";
 import { createDepotStore, STORAGE_KEY } from "./depot-store";
@@ -318,5 +321,84 @@ describe("camera zoom", () => {
     const local = fakeLocalStorage();
     (await openApp(local)).getState().setZoom(0.9);
     expect(local.getItem(STORAGE_KEY)).not.toContain("zoom");
+  });
+});
+
+describe("receiving", () => {
+  const seed = generateSeed();
+  const dockRef = seed.jobs.find((j) => j.status === "collected")!.ref;
+  const planned = nearestFreeSlots(seed, 3);
+  /** Two more free slots, beyond the planned ones. */
+  const [spare1, spare2] = nearestFreeSlots(seed, 5).slice(3);
+
+  async function startReceiving() {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().openJob(dockRef);
+    store.getState().startReceiving(dockRef);
+    return store;
+  }
+
+  it("opens over the Warehouse view with the survey's vaults in the nearest free slots", async () => {
+    const { ui } = (await startReceiving()).getState();
+    expect(ui.activePreset).toBe("warehouse");
+    expect(ui.panel).toBeNull();
+    expect(ui.receiving).toEqual({ plan: { jobRef: dockRef, slots: planned, note: "" }, activeVault: 0 });
+  });
+
+  it("re-assigns the active vault to a clicked empty slot, then moves on to the next vault", async () => {
+    const store = await startReceiving();
+    expect(store.getState().pickReceivingSlot(spare1)).toBe(true);
+    expect(store.getState().ui.receiving).toMatchObject({ plan: { slots: [spare1, ...planned.slice(1)] }, activeVault: 1 });
+    store.getState().selectReceivingVault(2);
+    store.getState().pickReceivingSlot(spare2);
+    expect(store.getState().ui.receiving?.plan.slots).toEqual([spare1, planned[1], spare2]);
+  });
+
+  it("won't pick an occupied slot", async () => {
+    const store = await startReceiving();
+    const before = store.getState().ui.receiving;
+    expect(store.getState().pickReceivingSlot("A-01-1")).toBe(false);
+    expect(store.getState().ui.receiving).toBe(before);
+  });
+
+  it("edits the vault count and the damage note, and quarantines a vault", async () => {
+    const store = await startReceiving();
+    store.getState().setReceivingCount(4);
+    expect(store.getState().ui.receiving?.plan.slots).toHaveLength(4);
+    expect(store.getState().setReceivingQuarantine(3, true)).toBe(false);
+    store.getState().setReceivingNote("Glass top cracked.");
+    expect(store.getState().setReceivingQuarantine(3, true)).toBe(true);
+    expect(store.getState().ui.receiving?.plan.slots[3]).toMatch(/^Q-/);
+  });
+
+  it("on confirm, receives the job, sends its vaults in from the dock and closes the flow", async () => {
+    const store = await startReceiving();
+    store.getState().setReceivingNote("Glass top cracked.");
+    expect(store.getState().confirmReceiving()).toBe(true);
+    const { depot, ui } = store.getState();
+    expect(depot.jobs.find((j) => j.ref === dockRef)!.status).toBe("in-warehouse");
+    expect(deriveKpis(depot).vaultsInStore).toBe(290);
+    expect(deriveAlerts(depot).some((a) => a.id === `damage:${dockRef}`)).toBe(true);
+    expect(ui.receiving).toBeNull();
+    expect(ui.arrival?.vaultIds).toEqual([1, 2, 3].map((n) => `${dockRef}-V${n}`));
+  });
+
+  it("is cancelled by leaving the Warehouse view, by Cancel and by Reset demo", async () => {
+    const store = await startReceiving();
+    store.getState().setPreset("yard");
+    expect(store.getState().ui.receiving).toBeNull();
+    store.getState().startReceiving(dockRef);
+    store.getState().cancelReceiving();
+    expect(store.getState().ui.receiving).toBeNull();
+    store.getState().startReceiving(dockRef);
+    store.getState().resetDemo();
+    expect(store.getState().ui.receiving).toBeNull();
+  });
+
+  it("does nothing for a job that is not waiting at the dock", async () => {
+    const store = await openApp(fakeLocalStorage());
+    const stored = seed.jobs.find((j) => j.status === "in-warehouse")!.ref;
+    store.getState().startReceiving(stored);
+    expect(store.getState().ui.receiving).toBeNull();
   });
 });

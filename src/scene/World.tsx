@@ -9,6 +9,7 @@ import { ContainerBay } from "./ContainerBay";
 import { Depot } from "./Depot";
 import { SITE } from "./layout";
 import { PALETTE } from "./palette";
+import { ReceivingSlots } from "./ReceivingSlots";
 import { CLICK_TOLERANCE, Vaults } from "./Vaults";
 import { OVERVIEW_VIEW } from "./views";
 import { Yard } from "./Yard";
@@ -60,6 +61,7 @@ export default function World({ onReady }: { onReady: () => void }) {
       />
       <Depot />
       <Vaults />
+      <ReceivingSlots />
       <Yard />
       <ContainerBay />
       <CameraRig />

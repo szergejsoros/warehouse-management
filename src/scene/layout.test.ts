@@ -5,12 +5,17 @@ import { ALL_SLOTS, quarantineSlotId, rackSlotId } from "@/domain/slots";
 import {
   CONTAINER,
   CONTAINER_SPOTS,
+  DOCK_HEIGHT,
   containerFootprint,
   containerVaultPosition,
   DEPOT,
   DOCKS,
   GATE,
   PARKING,
+  pointAlong,
+  RACK,
+  rackCentreZ,
+  receivingPath,
   ROAD,
   SITE,
   TREES,
@@ -230,3 +235,53 @@ function overlap(a: TruckPose, b: TruckPose): boolean {
     return Math.max(...pa) > Math.min(...pb) && Math.max(...pb) > Math.min(...pa);
   });
 }
+
+describe("receivingPath", () => {
+  const rackEnd = RACK.startX + RACK.length;
+
+  it("carries a vault from its dock's apron, in at the door, to its slot", () => {
+    for (const dock of [1, 2]) {
+      for (const slotId of [rackSlotId("C", 4, 3), rackSlotId("J", 13, 1), quarantineSlotId(10)]) {
+        const path = receivingPath(dock, slotId);
+        const { x0, x1, z0, z1 } = DOCKS[dock - 1];
+        expect(path[0]).toEqual([(x0 + x1) / 2, DOCK_HEIGHT + VAULT_SIZE.height / 2, (z0 + z1) / 2]);
+        expect(path[1][0]).toBeLessThan(DEPOT.width);
+        expect(path[1][2]).toBe(path[0][2]);
+        expect(path.at(-1)).toEqual(slotPosition(slotId));
+      }
+    }
+  });
+
+  it("never drives through a rack: it crosses the racks' line only in the clear past their end, or along an aisle", () => {
+    const racks = Array.from({ length: 10 }, (_, r) => rackCentreZ(r));
+    for (const slot of ALL_SLOTS) {
+      const path = receivingPath(1, slot.id);
+      // Every leg but the last (into the slot) runs past the rack ends or between racks.
+      for (let i = 1; i < path.length - 1; i++) {
+        const [a, b] = [path[i - 1], path[i]];
+        const pastRacks = Math.min(a[0], b[0]) > rackEnd + VAULT_SIZE.width / 2;
+        const inAisle =
+          a[2] === b[2] &&
+          racks.every((z) => Math.abs(a[2] - z) >= RACK.depth / 2 + VAULT_SIZE.depth / 2);
+        expect(pastRacks || inAisle, `${slot.id} leg ${i}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe("pointAlong", () => {
+  const path: [number, number, number][] = [
+    [0, 0, 0],
+    [4, 0, 0],
+    [4, 0, 2],
+  ];
+
+  it("walks a path by share of its length, staying at either end outside 0–1", () => {
+    expect(pointAlong(path, 0)).toEqual([0, 0, 0]);
+    expect(pointAlong(path, 0.5)).toEqual([3, 0, 0]);
+    expect(pointAlong(path, 0.75)).toEqual([4, 0, 0.5]);
+    expect(pointAlong(path, 1)).toEqual([4, 0, 2]);
+    expect(pointAlong(path, -1)).toEqual([0, 0, 0]);
+    expect(pointAlong(path, 2)).toEqual([4, 0, 2]);
+  });
+});

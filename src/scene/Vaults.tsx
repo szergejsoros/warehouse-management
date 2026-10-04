@@ -1,19 +1,24 @@
 "use client";
 
 import { Edges } from "@react-three/drei";
-import { useThree, type ThreeEvent } from "@react-three/fiber";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { CanvasTexture, Color, Matrix4, SRGBColorSpace, type InstancedMesh } from "three";
 import { ALL_SLOTS } from "@/domain/slots";
 import { storedVaults } from "@/domain/warehouse";
 import { useDepot } from "@/store/provider";
-import { slotPosition, VAULT_SIZE } from "./layout";
+import { pointAlong, receivingPath, slotPosition, VAULT_SIZE } from "./layout";
 import { SELECTED_COLOUR, TINT_COLOUR } from "./palette";
 
 /** A click that moved further than this (px) was a camera drag, not a pick. */
 export const CLICK_TOLERANCE = 4;
 
-const SIZE = [VAULT_SIZE.width, VAULT_SIZE.height, VAULT_SIZE.depth] as const;
+/** A vault's box geometry args. */
+export const VAULT_BOX = [VAULT_SIZE.width, VAULT_SIZE.height, VAULT_SIZE.depth] as const;
+/** Seconds a received vault takes from the dock to its slot, and between one vault setting off and the next. */
+const ARRIVAL_SECONDS = 2.4;
+const ARRIVAL_STAGGER = 0.7;
+
 const matrix = new Matrix4();
 const colour = new Color();
 
@@ -34,12 +39,18 @@ function crateTexture() {
   return texture;
 }
 
-/** Every stored vault as one instanced mesh of wooden crates; click one to open its job. */
+/**
+ * Every stored vault as one instanced mesh of wooden crates; click one to open
+ * its job. Just-received vaults are carried in from their dock one after another.
+ */
 export function Vaults() {
   const depot = useDepot((s) => s.depot);
   const mode = useDepot((s) => s.ui.vaultColourMode);
   const selectedId = useDepot((s) => s.ui.selectedVaultId);
   const selectVault = useDepot((s) => s.selectVault);
+  const arrival = useDepot((s) => s.ui.arrival);
+  // While receiving, occupied slots can't be picked, so the stored vaults don't respond to clicks.
+  const receiving = useDepot((s) => s.ui.receiving !== null);
   const invalidate = useThree((s) => s.invalidate);
   const ref = useRef<InstancedMesh>(null);
 
@@ -63,12 +74,48 @@ export function Vaults() {
     invalidate();
   }, [vaults, selected?.jobRef, invalidate]);
 
+  /** When the current arrival set off (performance.now() ms); null once every vault is in. */
+  const arrivalStart = useRef<number | null>(null);
+  // A layout effect, so the start is set before the first frame draws the new vaults.
+  useLayoutEffect(() => {
+    arrivalStart.current = arrival ? performance.now() : null;
+    invalidate();
+  }, [arrival, invalidate]);
+
+  /** Each arriving vault's instance and route, worked out once per arrival rather than per frame. */
+  const arriving = useMemo(() => {
+    if (!arrival) return [];
+    const index = new Map(vaults.map((v, i) => [v.id, i]));
+    return arrival.vaultIds.flatMap((id) => {
+      const i = index.get(id);
+      return i === undefined ? [] : [{ i, path: receivingPath(arrival.dock, vaults[i].slotId) }];
+    });
+  }, [arrival, vaults]);
+
+  useFrame(() => {
+    const start = arrivalStart.current;
+    if (start === null) return;
+    const mesh = ref.current!;
+    const elapsed = (performance.now() - start) / 1000;
+    arriving.forEach(({ i, path }, k) => {
+      const t = (elapsed - k * ARRIVAL_STAGGER) / ARRIVAL_SECONDS;
+      mesh.setMatrixAt(i, matrix.makeTranslation(...pointAlong(path, t)));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (elapsed < (arriving.length - 1) * ARRIVAL_STAGGER + ARRIVAL_SECONDS) {
+      invalidate();
+    } else {
+      arrivalStart.current = null;
+      mesh.computeBoundingSphere();
+    }
+  });
+
   useEffect(() => () => void (document.body.style.cursor = ""), []);
 
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     if (e.delta > CLICK_TOLERANCE || e.instanceId === undefined) return;
     e.stopPropagation();
-    selectVault(vaults[e.instanceId].id);
+    if (!receiving) selectVault(vaults[e.instanceId].id);
   };
 
   return (
@@ -79,15 +126,15 @@ export function Vaults() {
         castShadow
         receiveShadow
         onClick={onClick}
-        onPointerOver={() => void (document.body.style.cursor = "pointer")}
+        onPointerOver={() => void (document.body.style.cursor = receiving ? "not-allowed" : "pointer")}
         onPointerOut={() => void (document.body.style.cursor = "")}
       >
-        <boxGeometry args={SIZE} />
+        <boxGeometry args={VAULT_BOX} />
         <meshStandardMaterial map={texture} roughness={0.85} />
       </instancedMesh>
       {selected && (
         <mesh position={slotPosition(selected.slotId)} scale={1.12} raycast={() => null}>
-          <boxGeometry args={SIZE} />
+          <boxGeometry args={VAULT_BOX} />
           <meshBasicMaterial visible={false} />
           <Edges color={SELECTED_COLOUR} lineWidth={2.5} />
         </mesh>

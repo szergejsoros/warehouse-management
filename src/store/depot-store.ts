@@ -2,6 +2,16 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import { createStore } from "zustand/vanilla";
 import { generateSeed } from "@/data/seed";
 import type { AlertTarget } from "@/domain/alerts";
+import { dockStatus } from "@/domain/fleet";
+import {
+  pickSlot,
+  planReceiving,
+  quarantineVault,
+  receiveJob,
+  setNote,
+  setVaultCount,
+  type ReceivingPlan,
+} from "@/domain/receiving";
 import { assignTruck, scheduleCollection, unscheduleCollection } from "@/domain/scheduling";
 import type { SearchTarget } from "@/domain/search";
 import { advance, type SimEvent } from "@/domain/sim";
@@ -25,6 +35,12 @@ export type FlyTarget = Extract<SearchTarget, { kind: "vaults" | "container" }>;
 export const SIM_SPEEDS = [1, 10, 60] as const;
 export type SimSpeed = (typeof SIM_SPEEDS)[number];
 
+/** The Receive flow under way (PRD §6.2): its plan, and the vault a slot clicked in 3D goes to. */
+export interface Receiving {
+  plan: ReceivingPlan;
+  activeVault: number;
+}
+
 export interface DepotStore {
   depot: DepotState;
   ui: {
@@ -39,6 +55,10 @@ export interface DepotStore {
     vaultColourMode: VaultColourMode;
     /** Camera zoom, 0 (farthest) to 1 (closest); null until the camera rig first reports it. */
     zoom: number | null;
+    /** The Receive flow, while one is open over the Warehouse view. */
+    receiving: Receiving | null;
+    /** Vaults just received, which the 3D carries in from their dock; a new object on every receipt. */
+    arrival: { vaultIds: string[]; dock: number } | null;
   };
   clock: { playing: boolean; speed: SimSpeed };
   /** Flies to a camera preset, closing any panel. */
@@ -62,6 +82,19 @@ export interface DepotStore {
   unscheduleCollection: (jobRef: string) => boolean;
   /** Puts a scheduled collection on another truck; false once it has started. */
   assignTruck: (jobRef: string, truckId: TruckId) => boolean;
+  /** Opens the Receive flow for a collected job over the Warehouse view; does nothing for any other job. */
+  startReceiving: (jobRef: string) => void;
+  setReceivingCount: (count: number) => void;
+  setReceivingNote: (note: string) => void;
+  /** Routes a vault to quarantine or back to the racks; false if it can't (no note, no free bay). */
+  setReceivingQuarantine: (vault: number, on: boolean) => boolean;
+  /** Picks which vault the next slot clicked in 3D goes to. */
+  selectReceivingVault: (vault: number) => void;
+  /** Re-assigns the active vault to a clicked slot and moves on to the next vault; false if the slot is occupied. */
+  pickReceivingSlot: (slotId: string) => boolean;
+  /** Receives the job as planned; false if the plan no longer fits the depot. */
+  confirmReceiving: () => boolean;
+  cancelReceiving: () => void;
   play: () => void;
   pause: () => void;
   setSpeed: (speed: SimSpeed) => void;
@@ -82,6 +115,8 @@ const INITIAL_UI: DepotStore["ui"] = {
   flyTo: null,
   vaultColourMode: "status",
   zoom: null,
+  receiving: null,
+  arrival: null,
 };
 
 /** What is saved: the depot, and the clock speed. The clock always reopens paused. */
@@ -104,6 +139,22 @@ export function createDepotStore(storage: StateStorage) {
             return false;
           }
         };
+        /** Applies an edit to the open Receive flow; false if there is none or a receiving rule refuses it. */
+        const editReceiving = (change: (r: Receiving, depot: DepotState) => Receiving) => {
+          const { receiving } = get().ui;
+          if (!receiving) return false;
+          try {
+            const { plan, activeVault } = change(receiving, get().depot);
+            // Fewer vaults can leave the active one behind.
+            const next = { plan, activeVault: Math.min(activeVault, plan.slots.length - 1) };
+            set((s) => ({ ui: { ...s.ui, receiving: next } }));
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const editPlan = (change: (plan: ReceivingPlan, depot: DepotState) => ReceivingPlan) =>
+          editReceiving((r, depot) => ({ ...r, plan: change(r.plan, depot) }));
         return {
           depot: generateSeed(),
           ui: INITIAL_UI,
@@ -117,6 +168,7 @@ export function createDepotStore(storage: StateStorage) {
                 panel: null,
                 selectedVaultId: preset === "warehouse" ? s.ui.selectedVaultId : null,
                 flyTo: null,
+                receiving: preset === "warehouse" ? s.ui.receiving : null,
               },
             })),
           openPanel: (panel) => set((s) => ({ ui: { ...s.ui, panel, openJobRef: null } })),
@@ -149,6 +201,44 @@ export function createDepotStore(storage: StateStorage) {
           scheduleCollection: (jobRef, crewId, day) => edit((d) => scheduleCollection(d, jobRef, crewId, day)),
           unscheduleCollection: (jobRef) => edit((d) => unscheduleCollection(d, jobRef)),
           assignTruck: (jobRef, truckId) => edit((d) => assignTruck(d, jobRef, truckId)),
+          startReceiving: (jobRef) => {
+            let plan: ReceivingPlan;
+            try {
+              plan = planReceiving(get().depot, jobRef);
+            } catch {
+              return;
+            }
+            get().setPreset("warehouse");
+            set((s) => ({ ui: { ...s.ui, selectedVaultId: null, receiving: { plan, activeVault: 0 } } }));
+          },
+          setReceivingCount: (count) => void editPlan((plan, depot) => setVaultCount(depot, plan, count)),
+          setReceivingNote: (note) => void editPlan((plan, depot) => setNote(depot, plan, note)),
+          setReceivingQuarantine: (vault, on) => editPlan((plan, depot) => quarantineVault(depot, plan, vault, on)),
+          selectReceivingVault: (vault) => void editReceiving((r) => ({ ...r, activeVault: vault })),
+          pickReceivingSlot: (slotId) =>
+            editReceiving(({ plan, activeVault }, depot) => ({
+              plan: pickSlot(depot, plan, activeVault, slotId),
+              activeVault: (activeVault + 1) % plan.slots.length,
+            })),
+          confirmReceiving: () => {
+            const { receiving } = get().ui;
+            if (!receiving) return false;
+            const { depot } = get();
+            const { jobRef } = receiving.plan;
+            let received: DepotState;
+            try {
+              received = receiveJob(depot, receiving.plan);
+            } catch {
+              return false;
+            }
+            // A job queued behind both docks is unloaded at dock 1.
+            const dock = dockStatus(depot).docks.find((d) => d.job?.ref === jobRef)?.dock ?? 1;
+            const vaultIds = received.vaults.filter((v) => v.jobRef === jobRef).map((v) => v.id);
+            // One update, so the 3D never draws the new vaults in their slots before they set off.
+            set((s) => ({ depot: received, ui: { ...s.ui, receiving: null, arrival: { vaultIds, dock } } }));
+            return true;
+          },
+          cancelReceiving: () => set((s) => ({ ui: { ...s.ui, receiving: null } })),
           play: () => set((s) => ({ clock: { ...s.clock, playing: true } })),
           pause: () => set((s) => ({ clock: { ...s.clock, playing: false } })),
           setSpeed: (speed) => set((s) => ({ clock: { ...s.clock, speed } })),
@@ -159,7 +249,7 @@ export function createDepotStore(storage: StateStorage) {
           },
           skipDay: () => get().advanceClock(24 * 60),
           resetDemo: () =>
-            set((s) => ({ depot: generateSeed(), clock: INITIAL_CLOCK, ui: { ...s.ui, selectedVaultId: null } })),
+            set((s) => ({ depot: generateSeed(), clock: INITIAL_CLOCK, ui: { ...s.ui, selectedVaultId: null, receiving: null, arrival: null } })),
         };
       },
       {
