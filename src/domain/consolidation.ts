@@ -111,6 +111,13 @@ function openContainer(state: DepotState, containerId: string): Container {
   return container;
 }
 
+/** An open container that can still take jobs: once it has missed its cut-off it can't be sealed, so it takes no more. */
+function plannableContainer(state: DepotState, containerId: string): Container {
+  const container = openContainer(state, containerId);
+  if (container.cutoffMissed) throw new Error(`${containerId} missed its cut-off`);
+  return container;
+}
+
 /**
  * Suggest load (PRD §6.3): tops an open container up with ready jobs, oldest in
  * storage first. Each job goes in whole if it still fits the container's m³,
@@ -118,7 +125,7 @@ function openContainer(state: DepotState, containerId: string): Container {
  * What is already allocated stays.
  */
 export function suggestLoad(state: DepotState, containerId: string): DepotState {
-  const container = openContainer(state, containerId);
+  const container = plannableContainer(state, containerId);
   let fill = fillStats(state, containerId);
   const picked = new Set<string>();
   for (const load of readyJobs(state)) {
@@ -136,14 +143,14 @@ function jobByRef(state: DepotState, jobRef: string): Job {
 }
 
 /**
- * Allocates a ready job to an open container, or moves an allocated one from the
+ * Allocates a ready job to an open container that hasn't missed its cut-off, or moves an allocated one from the
  * other container (Load Planner drag-and-drop). The job must fit the free vault
  * positions; it may take the container over its max payload, which raises an
  * overweight alert.
  */
 export function allocateJob(state: DepotState, jobRef: string, containerId: string): DepotState {
   const job = jobByRef(state, jobRef);
-  const container = openContainer(state, containerId);
+  const container = plannableContainer(state, containerId);
   if (job.containerId === containerId) return state;
   const movable = isReady(state, job) || (job.status === "allocated" && containerById(state, job.containerId!).status === "open");
   if (!movable) throw new Error(`${jobRef} can't be allocated`);
@@ -192,4 +199,40 @@ export function containerPositions(state: DepotState, containerId: string): (Pos
     if (!positions[i]) positions[i] = planned.shift()!;
   }
   return positions;
+}
+
+/**
+ * Why a container can't be loaded and sealed yet, or null if it can: it must be
+ * open, before its sailing's cut-off, with something allocated, within its max payload.
+ */
+export function sealBlocker(state: DepotState, containerId: string): string | null {
+  const container = containerById(state, containerId);
+  if (container.status !== "open") return `${containerId} is ${container.status}`;
+  const sailing = state.sailings.find((s) => s.id === container.sailingId)!;
+  if (state.simTime >= sailing.cutoffAt) return `${sailing.id}'s cut-off has passed`;
+  const fill = fillStats(state, containerId);
+  if (fill.positionsUsed === 0) return `nothing is allocated to ${containerId}`;
+  if (isOverweight(container, fill)) return `${containerId} is over its max payload`;
+  return null;
+}
+
+/**
+ * Load & seal (PRD §6.3): the forklift moves every allocated vault from the
+ * racks to the position `containerPositions` planned for it, freeing its slot.
+ * The jobs and the container become Loaded, and the plan is frozen.
+ */
+export function loadAndSeal(state: DepotState, containerId: string): DepotState {
+  const blocker = sealBlocker(state, containerId);
+  if (blocker) throw new Error(blocker);
+  const position = new Map(
+    containerPositions(state, containerId).flatMap((p, i) => (p?.state === "planned" ? [[p.vaultId, i + 1] as const] : [])),
+  );
+  return {
+    ...state,
+    vaults: state.vaults.map((v) =>
+      position.has(v.id) ? { ...v, location: { kind: "container", containerId, position: position.get(v.id)! } } : v,
+    ),
+    jobs: state.jobs.map((j) => (j.containerId === containerId ? { ...j, status: "loaded" } : j)),
+    containers: state.containers.map((c) => (c.id === containerId ? { ...c, status: "loaded" } : c)),
+  };
 }

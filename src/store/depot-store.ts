@@ -2,8 +2,10 @@ import { createJSONStorage, persist, type StateStorage } from "zustand/middlewar
 import { createStore } from "zustand/vanilla";
 import { generateSeed } from "@/data/seed";
 import type { AlertTarget } from "@/domain/alerts";
-import { allocateJob, releaseJob, suggestLoad } from "@/domain/consolidation";
+import { allocateJob, loadAndSeal, releaseJob, suggestLoad } from "@/domain/consolidation";
 import { dockStatus } from "@/domain/fleet";
+import { upcomingContainers } from "@/domain/kpis";
+import { BAY_SPOTS } from "@/domain/search";
 import {
   pickSlot,
   planReceiving,
@@ -20,7 +22,7 @@ import type { CrewId, DepotState, SimTime, TruckId } from "@/domain/types";
 import type { VaultColourMode } from "@/domain/warehouse";
 
 /** Bump the version when `DepotState` changes shape; older saves are re-seeded. */
-const STORAGE_VERSION = 1;
+const STORAGE_VERSION = 2;
 export const STORAGE_KEY = `grx-relo-depot:v${STORAGE_VERSION}`;
 
 /** Sidebar camera presets; each one flies the camera to an area, never changes route (PRD §5). */
@@ -40,6 +42,13 @@ export type SimSpeed = (typeof SIM_SPEEDS)[number];
 export interface Receiving {
   plan: ReceivingPlan;
   activeVault: number;
+}
+
+/** A Load & seal the forklift is playing out: which vault goes from which slot to which position of the container on `spot`. */
+export interface Loading {
+  containerId: string;
+  spot: number;
+  vaults: { vaultId: string; slotId: string; position: number }[];
 }
 
 export interface DepotStore {
@@ -62,6 +71,8 @@ export interface DepotStore {
     arrival: { vaultIds: string[]; dock: number } | null;
     /** The container the Load Planner shows; null is whichever container sails next. */
     plannerContainerId: string | null;
+    /** The Load & seal the forklift is playing out; a new object on every seal, null once it is done. */
+    loading: Loading | null;
   };
   clock: { playing: boolean; speed: SimSpeed };
   /** Flies to a camera preset, closing any panel. */
@@ -105,6 +116,10 @@ export interface DepotStore {
   allocateJob: (jobRef: string, containerId: string) => boolean;
   /** Drops an allocated job back on the ready list. */
   releaseJob: (jobRef: string) => boolean;
+  /** Loads a container's allocated vaults and seals it, setting the forklift off; false if it can't (e.g. after cut-off). */
+  loadAndSeal: (containerId: string) => boolean;
+  /** The forklift has set the last vault down. */
+  finishLoading: () => void;
   play: () => void;
   pause: () => void;
   setSpeed: (speed: SimSpeed) => void;
@@ -128,6 +143,7 @@ const INITIAL_UI: DepotStore["ui"] = {
   receiving: null,
   arrival: null,
   plannerContainerId: null,
+  loading: null,
 };
 
 /** What is saved: the depot, and the clock speed. The clock always reopens paused. */
@@ -254,17 +270,46 @@ export function createDepotStore(storage: StateStorage) {
           suggestLoad: (containerId) => edit((d) => suggestLoad(d, containerId)),
           allocateJob: (jobRef, containerId) => edit((d) => allocateJob(d, jobRef, containerId)),
           releaseJob: (jobRef) => edit((d) => releaseJob(d, jobRef)),
+          loadAndSeal: (containerId) => {
+            const { depot } = get();
+            // One forklift: a second seal waits until it has set the last vault down.
+            if (get().ui.loading) return false;
+            let sealed: DepotState;
+            try {
+              sealed = loadAndSeal(depot, containerId);
+            } catch {
+              return false;
+            }
+            const spot = upcomingContainers(depot).findIndex((c) => c.container.id === containerId);
+            if (spot < 0 || spot >= BAY_SPOTS) {
+              // Not standing in the bay: nothing for the forklift to drive to.
+              set({ depot: sealed });
+              return true;
+            }
+            const vaults = depot.vaults.flatMap((before) => {
+              const after = sealed.vaults.find((v) => v.id === before.id)!;
+              return before.location.kind === "slot" && after.location.kind === "container"
+                ? [{ vaultId: before.id, slotId: before.location.slotId, position: after.location.position }]
+                : [];
+            });
+            // One update, so the 3D never draws the vaults in the container before the forklift fetches them.
+            set((s) => ({ depot: sealed, ui: { ...s.ui, loading: { containerId, spot, vaults } } }));
+            return true;
+          },
+          finishLoading: () => set((s) => ({ ui: { ...s.ui, loading: null } })),
           play: () => set((s) => ({ clock: { ...s.clock, playing: true } })),
           pause: () => set((s) => ({ clock: { ...s.clock, playing: false } })),
           setSpeed: (speed) => set((s) => ({ clock: { ...s.clock, speed } })),
           advanceClock: (minutes) => {
             const { state, events } = advance(get().depot, minutes);
-            set({ depot: state });
+            // A sailing moves the bay along, so the forklift's spot is no longer its container's: it finishes at once.
+            const sailed = events.some((e) => e.type === "sailing");
+            set((s) => ({ depot: state, ui: sailed ? { ...s.ui, loading: null } : s.ui }));
             return events;
           },
           skipDay: () => get().advanceClock(24 * 60),
           resetDemo: () =>
-            set((s) => ({ depot: generateSeed(), clock: INITIAL_CLOCK, ui: { ...s.ui, selectedVaultId: null, receiving: null, arrival: null } })),
+            set((s) => ({ depot: generateSeed(), clock: INITIAL_CLOCK, ui: { ...s.ui, selectedVaultId: null, receiving: null, arrival: null, loading: null } })),
         };
       },
       {

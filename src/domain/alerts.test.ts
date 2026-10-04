@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
 import { deriveAlerts, locateAlert } from "./alerts";
-import { fillStats } from "./consolidation";
+import { fillStats, loadAndSeal } from "./consolidation";
+import { advance } from "./sim";
 import { DAY, HOUR, MINUTE } from "./time";
 import type { Container, DepotState, Job } from "./types";
 
@@ -58,6 +59,28 @@ describe("cut-off approaching alerts", () => {
       containers: seed.containers.map((c) => (c.id === "GRXU-401" ? { ...c, status: "loaded" as const } : c)),
     };
     expect(forGrxu401(loaded)).toEqual([]);
+  });
+});
+
+describe("missed cut-off alerts", () => {
+  const wednesday = advance(seed, 2 * 24 * 60).state; // Wed 07:00, cut-off at 13:00
+
+  it("flags GRXU-401 as critical once its cut-off passes with it still open", () => {
+    expect(ofType(advance(wednesday, 6 * 60 - 1).state, "cutoff-missed")).toEqual([]);
+    expect(ofType(advance(wednesday, 6 * 60).state, "cutoff-missed")).toEqual([
+      {
+        id: "cutoff-missed:GRXU-401",
+        type: "cutoff-missed",
+        severity: "critical",
+        target: { kind: "container", id: "GRXU-401" },
+        createdAt: Date.UTC(2026, 9, 7, 13),
+      },
+    ]);
+  });
+
+  it("raises nothing for a container sealed in time, and clears once the sailing has gone", () => {
+    expect(ofType(advance(loadAndSeal(seed, "GRXU-401"), 3 * 24 * 60).state, "cutoff-missed")).toEqual([]);
+    expect(ofType(advance(seed, 6 * 24 * 60).state, "cutoff-missed")).toEqual([]);
   });
 });
 

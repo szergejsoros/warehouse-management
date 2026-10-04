@@ -27,6 +27,11 @@ function alertDetail(state: DepotState, alert: Alert): string {
       const fill = Math.round(fillStats(state, container.id).fillPct);
       return `${fill}% full · cut-off in ${formatCountdown(cutoffAt - state.simTime)}`;
     }
+    case "cutoff-missed": {
+      const container = state.containers.find((c) => c.id === alert.target.id)!;
+      const { sailsAt } = state.sailings.find((s) => s.id === container.sailingId)!;
+      return `Not sealed · shut out when it sails ${formatSimDay(sailsAt)}`;
+    }
     case "scheduling-conflict": {
       const conflict = conflictOf(state, alert);
       if (!conflict) return "";

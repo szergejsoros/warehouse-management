@@ -12,19 +12,20 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { Sparkles } from "lucide-react";
+import { PackageCheck, Sparkles } from "lucide-react";
 import { useMemo, useState } from "react";
 import {
   containerJobs,
   fillStats,
   isOverweight,
   readyJobs,
+  sealBlocker,
   type FillStats,
   type JobLoad,
   type ReadySort,
 } from "@/domain/consolidation";
 import { upcomingContainers } from "@/domain/kpis";
-import type { Container, Sailing } from "@/domain/types";
+import { CONTAINER_STATUS_LABEL, type Container, type Sailing } from "@/domain/types";
 import { CONTAINER_COLOUR, TINT_COLOUR } from "@/scene/palette";
 import { useDepot } from "@/store/provider";
 import { formatCountdown, formatNumber, formatSimDay, plural } from "../format";
@@ -149,7 +150,7 @@ function ContainerTile({ item, selected }: { item: BayContainer; selected: boole
   const { setNodeRef, isOver } = useDroppable({
     id: `tile:${container.id}`,
     data: { containerId: container.id } satisfies DropData,
-    disabled: !open,
+    disabled: !open || container.cutoffMissed,
   });
   const overweight = isOverweight(container, fill);
 
@@ -169,8 +170,14 @@ function ContainerTile({ item, selected }: { item: BayContainer; selected: boole
           <span className="text-sm font-bold tabular-nums">{Math.round(fill.fillPct)}%</span>
         </div>
         <p className="mt-0.5 text-[11px] text-muted">
-          {sailing.vessel} · sails {formatSimDay(sailing.sailsAt)} · cut-off in{" "}
-          {formatCountdown(sailing.cutoffAt - simTime)}
+          {sailing.vessel} · sails {formatSimDay(sailing.sailsAt)} ·{" "}
+          {!open ? (
+            <span className="font-semibold text-ink">{CONTAINER_STATUS_LABEL[container.status]}</span>
+          ) : container.cutoffMissed ? (
+            <span className="font-semibold text-crit">missed cut-off</span>
+          ) : (
+            <>cut-off in {formatCountdown(sailing.cutoffAt - simTime)}</>
+          )}
         </p>
         <div className="mt-2">
           <HatchProgress value={fill.fillPct / 100} size="sm" label={`${container.id} fill`} />
@@ -205,8 +212,13 @@ function PlannerCard({
   refused: string | null;
 }) {
   const suggestLoad = useDepot((s) => s.suggestLoad);
+  const loadAndSeal = useDepot((s) => s.loadAndSeal);
+  const forkliftBusy = useDepot((s) => s.ui.loading !== null);
+  const depot = useDepot((s) => s.depot);
   const { container, fill } = selected;
   const open = container.status === "open";
+  const plannable = open && !container.cutoffMissed;
+  const blocker = forkliftBusy ? "the forklift is busy" : sealBlocker(depot, container.id);
 
   return (
     <Card className="flex w-[640px] flex-col p-4">
@@ -240,7 +252,7 @@ function PlannerCard({
         />
         <JobList
           id={`contents:${container.id}`}
-          containerId={open ? container.id : undefined}
+          containerId={plannable ? container.id : undefined}
           title={`${container.id} contents`}
           aside={
             <span className="text-[11px] text-muted tabular-nums">
@@ -249,19 +261,32 @@ function PlannerCard({
           }
           jobs={contents}
           empty="Nothing allocated yet. Drag jobs here or suggest a load."
-          movable={open}
+          movable={plannable}
         />
       </div>
       <div className="mt-3 flex items-center justify-between gap-3">
-        <p className="text-[11px] text-muted">Oldest in storage first, within m³, positions and payload.</p>
-        <button
-          type="button"
-          disabled={!open}
-          onClick={() => suggestLoad(container.id)}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm hover:bg-accent/90 disabled:opacity-40"
-        >
-          <Sparkles size={14} /> Suggest load
-        </button>
+        <p className="text-[11px] text-muted">
+          {blocker && open ? `Can't seal: ${blocker}.` : "Oldest in storage first, within m³, positions and payload."}
+        </p>
+        <div className="flex shrink-0 gap-2">
+          <button
+            type="button"
+            disabled={!plannable}
+            onClick={() => suggestLoad(container.id)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-accent/40 bg-white px-3.5 py-2 text-[13px] font-semibold text-accent shadow-sm hover:bg-accent-soft disabled:opacity-40"
+          >
+            <Sparkles size={14} /> Suggest load
+          </button>
+          <button
+            type="button"
+            disabled={blocker !== null}
+            title={blocker ? `Can't seal: ${blocker}` : `Load ${container.id} and seal it`}
+            onClick={() => loadAndSeal(container.id)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm hover:bg-accent/90 disabled:opacity-40"
+          >
+            <PackageCheck size={14} /> Load &amp; seal
+          </button>
+        </div>
       </div>
     </Card>
   );

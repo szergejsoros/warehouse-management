@@ -3,7 +3,7 @@ import { locationLabel } from "./warehouse";
 import { CONTAINER_STATUS_LABEL, type Container, type DepotState, type Job, type Vault } from "./types";
 
 /** The container bay holds the next two sailings' containers (PRD §5). */
-const BAY_SPOTS = 2;
+export const BAY_SPOTS = 2;
 
 /** The top bar's results list stays short enough to scan. */
 const MAX_RESULTS = 8;

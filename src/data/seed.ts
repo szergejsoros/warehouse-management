@@ -1,3 +1,4 @@
+import { container40HC, weeklySailing } from "@/domain/sailings";
 import { ALL_SLOTS, BAYS_PER_RACK, LEVELS_PER_BAY, quarantineSlotId } from "@/domain/slots";
 import { DAY, HOUR, MINUTE } from "@/domain/time";
 import type {
@@ -15,7 +16,7 @@ import type {
   Vault,
   VaultLocation,
 } from "@/domain/types";
-import { FIRST_NAMES, LONDON_STREETS, LONDON_SUBURBS, SURNAMES, SYDNEY_SUBURBS, VESSELS } from "./names";
+import { FIRST_NAMES, LONDON_STREETS, LONDON_SUBURBS, SURNAMES, SYDNEY_SUBURBS } from "./names";
 
 /** Fixed seed so every run (and every "Reset demo") builds the same world. */
 export const SEED = 24_101;
@@ -98,33 +99,6 @@ const VAULTS_IN_STORE = 287;
 const FULL_RACKS = 2;
 /** Filler stock is at most this old, so only the one long-storage job passes 30 days this week. */
 const MAX_FILLER_AGE_DAYS = 21;
-
-/** ISO week of the seed Monday; sailings are named after the week they sail in. */
-const SEED_WEEK = 41;
-
-/** The weekly London Gateway → Sydney sailing, `weeks` weeks from this Saturday. */
-function weeklySailing(weeks: number): Sailing {
-  const sailsAt = at(5 + 7 * weeks, 13);
-  const week = SEED_WEEK + weeks;
-  return {
-    id: `S26-${week}`,
-    vessel: VESSELS[(week * 5) % VESSELS.length],
-    voyage: `${week}S`,
-    cutoffAt: sailsAt - 3 * DAY,
-    sailsAt,
-    etaAt: sailsAt + 45 * DAY,
-  };
-}
-
-const container40HC = (id: string, sailingId: string, status: Container["status"]): Container => ({
-  id,
-  type: "40HC",
-  sailingId,
-  status,
-  positions: 8,
-  nominalM3: 56,
-  maxPayloadKg: 26_500,
-});
 
 /** A job that is in the warehouse at sim start, before refs and slots are assigned. */
 interface StoredJobSpec {
@@ -267,7 +241,7 @@ export function generateSeed(): DepotState {
   const sailings: Sailing[] = [];
   const containers: Container[] = [];
   for (let weeks = -6; weeks <= -1; weeks++) {
-    const sailing = weeklySailing(weeks);
+    const sailing = weeklySailing(at(5 + 7 * weeks, 13));
     const container = container40HC(`GRXU-${417 + weeks}`, sailing.id, "sailed");
     sailings.push(sailing);
     containers.push(container);
@@ -388,7 +362,7 @@ export function generateSeed(): DepotState {
   }
 
   // ── Upcoming sailings: cut-off Wed 7 Oct 13:00 and Wed 14 Oct 13:00 ──────────
-  const [next, following] = [weeklySailing(0), weeklySailing(1)];
+  const [next, following] = [weeklySailing(at(5, 13)), weeklySailing(at(12, 13))];
   sailings.push(next, following);
   containers.push(container40HC("GRXU-401", next.id, "open"), container40HC("GRXU-402", following.id, "open"));
 

@@ -315,3 +315,123 @@ export function truckPose(phase: TruckPhase, bay: number, kind: Truck["kind"]): 
     }
   }
 }
+
+/** Height of a carried vault's centre above the ground the forklift stands on: just off the floor, level with a container's. */
+const CARRY = CONTAINER.floor + VAULT_SIZE.height / 2;
+
+/** Where the forklift waits, between the container lanes on the depot side of the bay; given as its forks' carry point. */
+export const FORKLIFT_PARK: Vec3 = [45.5, CARRY, (CONTAINER_SPOTS[0][1] + CONTAINER_SPOTS[1][1]) / 2];
+
+/** Loads go out through the dock nearer the container bay. */
+const LOADING_DOCK = DOCKS[1];
+
+/**
+ * One run of the forklift: the path its forks' carry point follows (a carried
+ * vault's centre), and the ground under the forklift at each point (the dock
+ * apron is raised), and the vault on its forks if any. `reversing` runs the
+ * first leg backwards, forks first.
+ */
+export interface ForkliftTrip {
+  path: Vec3[];
+  ground: number[];
+  carrying: string | null;
+  reversing: boolean;
+}
+
+/** A vault for the forklift to fetch from its slot and set down at a position of the container on `spot`. */
+export interface ForkliftLoad {
+  vaultId: string;
+  slotId: string;
+  spot: number;
+  position: number;
+}
+
+/** In the depot, from `slotId` out to the yard below dock 2's apron: back out, lower, down the aisle, out of the door. */
+function rackToYard(slotId: string): { path: Vec3[]; ground: number[] } {
+  const slot = slotById(slotId);
+  if (!slot) throw new Error(`Unknown slot ${slotId}`);
+  const [x, y, z] = slotPosition(slotId);
+  const aisle = aisleZ(slot.kind === "rack" ? RACKS.indexOf(slot.rack) : RACKS.length - 1);
+  const { x0, x1, z0, z1 } = LOADING_DOCK;
+  const doorZ = (z0 + z1) / 2;
+  const onApron = DOCK_HEIGHT + CARRY;
+  const points: [Vec3, number][] = [
+    [[x, y, z], 0],
+    [[x, y, aisle], 0],
+    [[x, CARRY, aisle], 0],
+    [[RECEIVING_X, CARRY, aisle], 0],
+    [[RECEIVING_X, CARRY, doorZ], 0],
+    [[x0, onApron, doorZ], DOCK_HEIGHT],
+    [[x1, onApron, doorZ], DOCK_HEIGHT],
+    [[x1 + 2.5, CARRY, doorZ], 0],
+  ];
+  // A floor bay needs no lift: drop the zero-length legs.
+  const kept = points.filter(([p], i) => i === 0 || p.some((v, k) => v !== points[i - 1][0][k]));
+  return { path: kept.map(([p]) => p), ground: kept.map(([, g]) => g) };
+}
+
+/** Just outside the doors of the container on `spot`. */
+const doorway = (spot: number): Vec3 => [containerFootprint(spot).x0 - 2.5, CARRY, CONTAINER_SPOTS[spot][1]];
+
+const reversed = <T>(xs: T[]) => [...xs].reverse();
+
+/**
+ * The forklift's runs for a Load & seal (PRD §6.3): from its parking spot to
+ * each vault's slot and on to the vault's container position, deepest position
+ * first so nothing blocks the way in, then back to park. It backs out of the
+ * racks and out of the container.
+ */
+export function loadingTrips(loads: ForkliftLoad[]): ForkliftTrip[] {
+  const trips: ForkliftTrip[] = [];
+  let at: { point: Vec3; spot: number | null } = { point: FORKLIFT_PARK, spot: null };
+  /** An empty run from where the forklift is (backing out of the container first, if it is in one) along `route`. */
+  const emptyRun = (route: { path: Vec3[]; ground: number[] }): ForkliftTrip => {
+    const lead: Vec3[] = at.spot === null ? [at.point] : [at.point, doorway(at.spot)];
+    return { path: [...lead, ...route.path], ground: [...lead.map(() => 0), ...route.ground], carrying: null, reversing: at.spot !== null };
+  };
+  for (const { vaultId, slotId, spot, position } of [...loads].sort((a, b) => b.position - a.position)) {
+    const out = rackToYard(slotId);
+    trips.push(emptyRun({ path: reversed(out.path), ground: reversed(out.ground) }));
+    const end = containerVaultPosition(spot, position);
+    trips.push({ path: [...out.path, doorway(spot), end], ground: [...out.ground, 0, 0], carrying: vaultId, reversing: true });
+    at = { point: end, spot };
+  }
+  trips.push(emptyRun({ path: [FORKLIFT_PARK], ground: [0] }));
+  return trips;
+}
+
+/** Where the forklift is a share `t` (0–1) of the way along a trip (by length): its forks' carry point, the ground under it, and its heading. */
+export interface ForkliftPose {
+  load: Vec3;
+  ground: number;
+  /** Rotation about y: 0 has the forks pointing +x, π/2 pointing −z. */
+  heading: number;
+}
+
+export function forkliftPose(trip: ForkliftTrip, t: number): ForkliftPose {
+  const { path, ground } = trip;
+  const legs = path.slice(1).map((b, i) => Math.hypot(...b.map((v, k) => v - path[i][k])));
+  // Each leg faces the way it drives (backwards for a reversing first leg); a straight lift keeps the last heading.
+  const headings: number[] = [];
+  path.slice(1).forEach((b, i) => {
+    const [dx, dz] = [b[0] - path[i][0], b[2] - path[i][2]];
+    const flip = trip.reversing && i === 0 ? -1 : 1;
+    headings.push(Math.hypot(dx, dz) < 1e-9 ? (headings[i - 1] ?? 0) : Math.atan2(-dz * flip, dx * flip));
+  });
+  const end = { load: path[path.length - 1], ground: ground[ground.length - 1], heading: headings[headings.length - 1] ?? 0 };
+  if (t >= 1) return end;
+  let rest = Math.max(t, 0) * legs.reduce((sum, l) => sum + l, 0);
+  for (let i = 0; i < legs.length; i++) {
+    if (rest <= legs[i] && legs[i] > 0) {
+      const share = rest / legs[i];
+      const [a, b] = [path[i], path[i + 1]];
+      return {
+        load: a.map((v, k) => v + (b[k] - v) * share) as Vec3,
+        ground: ground[i] + (ground[i + 1] - ground[i]) * share,
+        heading: headings[i],
+      };
+    }
+    rest -= legs[i];
+  }
+  return end;
+}

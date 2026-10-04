@@ -10,7 +10,10 @@ import {
   containerVaultPosition,
   DEPOT,
   DOCKS,
+  FORKLIFT_PARK,
+  forkliftPose,
   GATE,
+  loadingTrips,
   PARKING,
   pointAlong,
   RACK,
@@ -23,6 +26,7 @@ import {
   TRUCK_WIDTH,
   truckPose,
   type TruckPose,
+  type Vec3,
   VAULT_SIZE,
   slotPosition,
 } from "./layout";
@@ -283,5 +287,70 @@ describe("pointAlong", () => {
     expect(pointAlong(path, 1)).toEqual([4, 0, 2]);
     expect(pointAlong(path, -1)).toEqual([0, 0, 0]);
     expect(pointAlong(path, 2)).toEqual([4, 0, 2]);
+  });
+});
+
+describe("loadingTrips: the forklift's runs for a Load & seal", () => {
+  const loads = [
+    { vaultId: "J1-V1", slotId: rackSlotId("C", 10, 1), spot: 0, position: 3 },
+    { vaultId: "J2-V1", slotId: rackSlotId("E", 4, 3), spot: 0, position: 5 },
+  ];
+  const trips = loadingTrips(loads);
+  const last = (path: Vec3[]) => path[path.length - 1];
+
+  it("fetches each vault from its slot and sets it down at its position, deepest in the container first", () => {
+    expect(trips.map((t) => t.carrying)).toEqual([null, "J2-V1", null, "J1-V1", null]);
+    expect(trips[1].path[0]).toEqual(slotPosition(rackSlotId("E", 4, 3)));
+    expect(last(trips[1].path)).toEqual(containerVaultPosition(0, 5));
+    expect(trips[3].path[0]).toEqual(slotPosition(rackSlotId("C", 10, 1)));
+    expect(last(trips[3].path)).toEqual(containerVaultPosition(0, 3));
+  });
+
+  it("sets off from its parking spot by the bay, runs without gaps, and parks again", () => {
+    expect(trips[0].path[0]).toEqual(FORKLIFT_PARK);
+    trips.slice(1).forEach((trip, i) => expect(trip.path[0]).toEqual(last(trips[i].path)));
+    expect(last(trips[trips.length - 1].path)).toEqual(FORKLIFT_PARK);
+  });
+
+  it("crosses the depot wall only through dock 2's door", () => {
+    const doorZ = (DOCKS[1].z0 + DOCKS[1].z1) / 2;
+    for (const { path } of trips) {
+      path.slice(1).forEach((b, i) => {
+        const a = path[i];
+        if ((a[0] - DEPOT.width) * (b[0] - DEPOT.width) < 0) expect([a[2], b[2]]).toEqual([doorZ, doorZ]);
+      });
+    }
+  });
+
+  it("backs out of the rack and out of the container", () => {
+    expect(trips.map((t) => t.reversing)).toEqual([false, true, true, true, true]);
+  });
+});
+
+describe("forkliftPose", () => {
+  const slotId = rackSlotId("E", 4, 3);
+  const [toSlot, laden] = loadingTrips([{ vaultId: "J-V1", slotId, spot: 0, position: 8 }]);
+
+  it("faces the rack while backing the vault out of its slot, then turns down the aisle", () => {
+    const start = forkliftPose(laden, 0);
+    expect(start.load).toEqual(slotPosition(slotId));
+    expect(start.heading).toBeCloseTo(Math.PI / 2); // forks towards −z, the rack
+    const alongAisle = forkliftPose(laden, 0.12);
+    expect(alongAisle.load[1]).toBeCloseTo(CONTAINER.floor + VAULT_SIZE.height / 2);
+    expect(alongAisle.heading).toBeCloseTo(0); // driving +x towards the docks
+  });
+
+  it("drives up onto the dock apron on the way out, and down again into the yard", () => {
+    const grounds = Array.from({ length: 201 }, (_, i) => forkliftPose(laden, i / 200).ground);
+    expect(Math.max(...grounds)).toBe(DOCK_HEIGHT);
+    expect(grounds[0]).toBe(0);
+    expect(grounds[200]).toBe(0);
+  });
+
+  it("ends with the vault at its container position, facing into the container", () => {
+    const end = forkliftPose(laden, 1);
+    expect(end.load).toEqual(containerVaultPosition(0, 8));
+    expect(end.heading).toBeCloseTo(0);
+    expect(forkliftPose(toSlot, 1).load).toEqual(slotPosition(slotId));
   });
 });

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
+import { loadAndSeal } from "./consolidation";
+import { upcomingContainers } from "./kpis";
+import { onTheWater } from "./sea";
 import { advance, type SimEvent } from "./sim";
 import type { DepotState } from "./types";
 import { inboundAtDock } from "./warehouse";
@@ -122,6 +125,85 @@ describe("advance", () => {
     const moved = { ...seed, jobs: seed.jobs.map((j) => (j === t1Monday ? { ...j, status: "in-warehouse" as const } : j)) };
     const after = advance(moved, 6 * 60).state;
     expect(after.jobs.find((j) => j.ref === t1Monday.ref)!.status).toBe("in-warehouse");
+  });
+
+  it("flags a container still open at its sailing's cut-off, and only that one", () => {
+    const wednesday = advance(generateSeed(), 2 * 24 * 60).state; // Wed 07:00
+    const flagged = (state: DepotState) => state.containers.filter((c) => c.cutoffMissed).map((c) => c.id);
+    expect(flagged(wednesday)).toEqual([]);
+    expect(flagged(advance(wednesday, 6 * 60 - 1).state)).toEqual([]); // 12:59
+    expect(flagged(advance(wednesday, 6 * 60).state)).toEqual(["GRXU-401"]); // 13:00
+  });
+
+  it("does not flag a container loaded and sealed before the cut-off", () => {
+    const sealed = loadAndSeal(generateSeed(), "GRXU-401");
+    const afterCutoff = advance(sealed, 3 * 24 * 60).state;
+    expect(afterCutoff.containers.find((c) => c.id === "GRXU-401")!.cutoffMissed).toBe(false);
+  });
+
+  it("sails a loaded container at sail time: it and its jobs become Sailed, and it is on the water", () => {
+    const sealed = loadAndSeal(generateSeed(), "GRXU-401");
+    const refs = sealed.jobs.filter((j) => j.containerId === "GRXU-401").map((j) => j.ref);
+    const friday = advance(sealed, 4 * 24 * 60).state; // Fri 07:00
+    const beforeSail = advance(friday, 30 * 60 - 1).state; // Sat 12:59
+    expect(beforeSail.containers.find((c) => c.id === "GRXU-401")!.status).toBe("loaded");
+
+    const sailed = advance(beforeSail, 1).state; // Sat 13:00
+    expect(sailed.containers.find((c) => c.id === "GRXU-401")!.status).toBe("sailed");
+    expect(sailed.jobs.filter((j) => refs.includes(j.ref)).map((j) => j.status)).toEqual(["sailed", "sailed"]);
+    expect(onTheWater(advance(sailed, 60).state).map((v) => v.containerId)).toContain("GRXU-401");
+  });
+
+  it("opens a new empty container for the next weekly sailing when one sails", () => {
+    const sealed = loadAndSeal(generateSeed(), "GRXU-401");
+    const sunday = advance(sealed, 6 * 24 * 60).state; // Sun 11 Oct 07:00
+    const bay = upcomingContainers(sunday);
+    expect(bay.map(({ container }) => container.id)).toEqual(["GRXU-402", "GRXU-403"]);
+
+    const { container, sailing } = bay[1];
+    expect(container).toMatchObject({ status: "open", type: "40HC", positions: 8, cutoffMissed: false });
+    expect(sunday.jobs.some((j) => j.containerId === "GRXU-403")).toBe(false);
+    expect(sailing).toMatchObject({
+      id: "S26-43",
+      voyage: "43S",
+      cutoffAt: Date.UTC(2026, 9, 21, 13),
+      sailsAt: Date.UTC(2026, 9, 24, 13),
+      etaAt: Date.UTC(2026, 11, 8, 13),
+    });
+    expect(sailing.vessel).toEqual(expect.any(String));
+  });
+
+  it("shuts out a container still open at sail time: its jobs go back to store and the box is dropped", () => {
+    const seed = generateSeed();
+    const refs = seed.jobs.filter((j) => j.containerId === "GRXU-401").map((j) => j.ref);
+    const sunday = advance(seed, 6 * 24 * 60).state;
+
+    expect(sunday.containers.map((c) => c.id)).not.toContain("GRXU-401");
+    expect(sunday.jobs.filter((j) => refs.includes(j.ref)).map((j) => [j.status, j.containerId])).toEqual([
+      ["in-warehouse", null],
+      ["in-warehouse", null],
+    ]);
+    expect(onTheWater(sunday).map((v) => v.containerId)).not.toContain("GRXU-401");
+    // The next weekly sailing still gets its container.
+    expect(upcomingContainers(sunday).map(({ container }) => container.id)).toEqual(["GRXU-402", "GRXU-403"]);
+  });
+
+  it("runs the sailings it opens along the way: three weeks in one jump land where hourly steps do", () => {
+    const weeks = 3 * 7 * 24 * 60;
+    const sealed = loadAndSeal(generateSeed(), "GRXU-401");
+    const oneJump = advance(sealed, weeks);
+    const stepped = advanceInSteps(sealed, weeks, 60);
+    expect(oneJump.state).toEqual(stepped.state);
+    expect(oneJump.events).toEqual(stepped.events);
+    // S26-43, opened when S26-41 sailed, passed its own cut-off and sail time in the jump.
+    expect(oneJump.events.filter((e) => e.type !== "collection-start" && e.type !== "collection-end").map(describeEvent)).toEqual([
+      "13:00 cutoff S26-41",
+      "13:00 sailing S26-41",
+      "13:00 cutoff S26-42",
+      "13:00 sailing S26-42",
+      "13:00 cutoff S26-43",
+      "13:00 sailing S26-43",
+    ]);
   });
 
   it("emits nothing for a zero-minute step", () => {

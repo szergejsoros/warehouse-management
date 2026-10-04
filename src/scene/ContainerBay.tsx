@@ -4,6 +4,7 @@ import { Edges } from "@react-three/drei";
 import { useMemo } from "react";
 import { containerPositions, fillStats } from "@/domain/consolidation";
 import { upcomingContainers } from "@/domain/kpis";
+import { CONTAINER_STATUS_LABEL } from "@/domain/types";
 import { useDepot } from "@/store/provider";
 import { Block } from "./Block";
 import { Label } from "./Label";
@@ -26,10 +27,10 @@ const RIBS: Vec3[] = Array.from({ length: Math.floor(L / 0.5) - 1 }, (_, i): Vec
 ]);
 
 /**
- * One 40HC on its spot, cut away for the camera: no roof, the near long side
- * sawn down to a sill, and the doors at the depot end swung wide open.
+ * One 40HC on its spot, cut away for the camera: no roof and the near long side
+ * sawn down to a sill. The doors at the depot end stand wide open until it is sealed.
  */
-function OpenContainer({ spot, color }: { spot: number; color: string }) {
+function OpenContainer({ spot, color, sealed }: { spot: number; color: string; sealed: boolean }) {
   const [x, z] = CONTAINER_SPOTS[spot];
   const leaf = W / 2;
   return (
@@ -41,12 +42,12 @@ function OpenContainer({ spot, color }: { spot: number; color: string }) {
       <Block position={[0, FLOOR + 0.52, W / 2 - SKIN / 2]} size={[L, 0.04, SKIN + 0.02]} color={PALETTE.cut} />
       <Block position={[0, FLOOR + H - 0.06, -W / 2 + SKIN / 2]} size={[L, 0.12, SKIN + 0.04]} color={PALETTE.cut} />
       <StaticInstances boxes={RIBS} size={[0.05, H - 0.2, 0.06]} color={PALETTE.wall} castShadow={false} />
-      {/* Doors hinge on the two door-end corners and swing out and back, 120° open. */}
+      {/* Doors hinge on the two door-end corners and swing out and back, 120° open; sealed, they close. */}
       {[
         { hingeZ: -W / 2, open: (-2 * Math.PI) / 3, side: 1 },
         { hingeZ: W / 2, open: (2 * Math.PI) / 3, side: -1 },
       ].map(({ hingeZ, open, side }) => (
-        <group key={hingeZ} position={[-L / 2, 0, hingeZ]} rotation={[0, open, 0]}>
+        <group key={hingeZ} position={[-L / 2, 0, hingeZ]} rotation={[0, sealed ? 0 : open, 0]}>
           <Block position={[0, FLOOR + H / 2, (side * leaf) / 2]} size={[SKIN, H, leaf]} color={color} />
         </group>
       ))}
@@ -88,10 +89,15 @@ function Highlight({ spot }: { spot: number }) {
   );
 }
 
-/** The container loading bay: the next two sailings' containers, with their planned and loaded vaults (PRD §5). */
+/**
+ * The container loading bay: the next two sailings' containers, with their
+ * planned and loaded vaults (PRD §5). While the forklift is loading, it draws
+ * the vaults it moves.
+ */
 export function ContainerBay() {
   const depot = useDepot((s) => s.depot);
   const flyTo = useDepot((s) => s.ui.flyTo);
+  const loading = useDepot((s) => s.ui.loading);
   const highlighted = flyTo?.target.kind === "container" ? flyTo.target.containerId : null;
   const bay = useMemo(
     () =>
@@ -99,6 +105,7 @@ export function ContainerBay() {
         .slice(0, CONTAINER_SPOTS.length)
         .map(({ container }) => ({
           id: container.id,
+          status: container.status,
           positions: containerPositions(depot, container.id),
           fillPct: fillStats(depot, container.id).fillPct,
         })),
@@ -119,15 +126,19 @@ export function ContainerBay() {
         size={[pad.x1 - pad.x0, 0.04, pad.z1 - pad.z0]}
         color={PALETTE.floor}
       />
-      {bay.map(({ id, positions, fillPct }, spot) => {
+      {bay.map(({ id, status, positions, fillPct }, spot) => {
         const [x, z] = CONTAINER_SPOTS[spot];
+        const beingLoaded = loading?.containerId === id;
+        const carried = new Set(beingLoaded ? loading.vaults.map((v) => v.vaultId) : []);
+        const label = status === "open" ? `${Math.round(fillPct)}%` : CONTAINER_STATUS_LABEL[status];
         return (
           <group key={id}>
-            <OpenContainer spot={spot} color={CONTAINER_COLOUR[spot]} />
+            <OpenContainer spot={spot} color={CONTAINER_COLOUR[spot]} sealed={status !== "open" && !beingLoaded} />
             {id === highlighted && <Highlight spot={spot} />}
             {positions.map(
               (p, i) =>
-                p && (
+                p &&
+                !carried.has(p.vaultId) && (
                   <ContainerVault
                     key={p.vaultId}
                     position={containerVaultPosition(spot, i + 1)}
@@ -135,7 +146,7 @@ export function ContainerBay() {
                   />
                 ),
             )}
-            <Label text={`${id} · ${Math.round(fillPct)}%`} position={[x, FLOOR + H + 1.2, z]} />
+            <Label text={`${id} · ${label}`} position={[x, FLOOR + H + 1.2, z]} />
           </group>
         );
       })}

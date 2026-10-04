@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
-import { allocateJob, containerPositions, fillStats, readyJobs, releaseJob, suggestLoad } from "./consolidation";
+import {
+  allocateJob,
+  containerPositions,
+  fillStats,
+  loadAndSeal,
+  readyJobs,
+  releaseJob,
+  suggestLoad,
+} from "./consolidation";
 import type { DepotState } from "./types";
 
 const seed = generateSeed();
@@ -213,6 +221,69 @@ describe("allocateJob", () => {
     expect(() => allocateJob(sailed, "J-READY", "BOX")).toThrow();
     const loaded = { ...state, containers: state.containers.map((c) => ({ ...c, status: "loaded" as const })) };
     expect(() => allocateJob(loaded, "J-READY", "BOX")).toThrow();
+  });
+});
+
+describe("loadAndSeal", () => {
+  it("moves GRXU-401's allocated vaults out of the racks into its positions, and seals it Loaded", () => {
+    const allocatedRefs = seed.jobs.filter((j) => j.containerId === "GRXU-401").map((j) => j.ref);
+    const vaultIds = seed.vaults.filter((v) => allocatedRefs.includes(v.jobRef)).map((v) => v.id);
+    const sealed = loadAndSeal(seed, "GRXU-401");
+
+    expect(sealed.containers.find((c) => c.id === "GRXU-401")!.status).toBe("loaded");
+    expect(sealed.jobs.filter((j) => allocatedRefs.includes(j.ref)).map((j) => j.status)).toEqual(["loaded", "loaded"]);
+    const loaded = sealed.vaults.filter((v) => vaultIds.includes(v.id)).map((v) => v.location);
+    expect(loaded).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((position) => ({ kind: "container", containerId: "GRXU-401", position })),
+    );
+    // The racks free up: 7 fewer vaults in slots.
+    const inSlots = (s: DepotState) => s.vaults.filter((v) => v.location.kind === "slot").length;
+    expect(inSlots(sealed)).toBe(inSlots(seed) - 7);
+    expect(containerPositions(sealed, "GRXU-401").map((p) => p?.state ?? null)).toEqual([
+      ...Array(7).fill("loaded"),
+      null,
+    ]);
+  });
+
+  it("leaves other containers' jobs and vaults where they are", () => {
+    const sealed = loadAndSeal(seed, "GRXU-401");
+    expect(sealed.jobs.filter((j) => j.containerId === "GRXU-402").map((j) => j.status)).toEqual(["allocated"]);
+    expect(fillStats(sealed, "GRXU-402")).toEqual(fillStats(seed, "GRXU-402"));
+  });
+
+  it("refuses once the sailing's cut-off has passed", () => {
+    const atCutoff = { ...seed, simTime: Date.UTC(2026, 9, 7, 13) };
+    expect(() => loadAndSeal(atCutoff, "GRXU-401")).toThrow(/cut-off/);
+    expect(() => loadAndSeal({ ...seed, simTime: atCutoff.simTime - 1 }, "GRXU-401")).not.toThrow();
+  });
+
+  it("refuses an empty container, an overweight one, and one that isn't open", () => {
+    const empty = {
+      ...seed,
+      jobs: seed.jobs.map((j) => (j.containerId === "GRXU-402" ? { ...j, containerId: null, status: "in-warehouse" as const } : j)),
+    };
+    expect(() => loadAndSeal(empty, "GRXU-402")).toThrow(/nothing/);
+
+    const refs = new Set(seed.jobs.filter((j) => j.containerId === "GRXU-401").map((j) => j.ref));
+    const heavy = { ...seed, vaults: seed.vaults.map((v) => (refs.has(v.jobRef) ? { ...v, grossKg: 4000 } : v)) };
+    expect(() => loadAndSeal(heavy, "GRXU-401")).toThrow(/payload/);
+
+    expect(() => loadAndSeal(loadAndSeal(seed, "GRXU-401"), "GRXU-401")).toThrow(/loaded/);
+  });
+});
+
+describe("after a missed cut-off", () => {
+  const flagged = {
+    ...seed,
+    containers: seed.containers.map((c) => (c.id === "GRXU-401" ? { ...c, cutoffMissed: true } : c)),
+  };
+
+  it("refuses new allocations and suggested loads, but still lets jobs be taken back out", () => {
+    const ready = readyJobs(flagged)[0].ref;
+    expect(() => allocateJob(flagged, ready, "GRXU-401")).toThrow(/cut-off/);
+    expect(() => suggestLoad(flagged, "GRXU-401")).toThrow(/cut-off/);
+    const [first] = flagged.jobs.filter((j) => j.containerId === "GRXU-401");
+    expect(releaseJob(flagged, first.ref).jobs.find((j) => j.ref === first.ref)!.status).toBe("in-warehouse");
   });
 });
 

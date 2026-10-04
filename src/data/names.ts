@@ -61,9 +61,3 @@ export const SYDNEY_SUBURBS = [
   "Parramatta", "Coogee", "Cronulla", "Randwick", "Glebe", "Neutral Bay", "Ryde", "Epping",
   "Marrickville", "Leichhardt", "Dee Why", "Castle Hill", "Hornsby", "Bronte", "Kirribilli", "Lane Cove",
 ];
-
-/** Fictional vessel names (PRD §3). */
-export const VESSELS = [
-  "Aurelia Star", "Coral Meridian", "Southern Crest", "Ocean Kestrel", "Tasman Pioneer",
-  "Botany Trader", "Pacific Lyra", "Endeavour Bay", "Thames Navigator",
-];

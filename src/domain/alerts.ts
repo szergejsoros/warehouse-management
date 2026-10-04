@@ -33,6 +33,19 @@ function cutoffAlerts(state: DepotState): Alert[] {
     });
 }
 
+/** Containers still open after their sailing's cut-off, which will be shut out at sail time. */
+function cutoffMissedAlerts(state: DepotState): Alert[] {
+  return state.containers
+    .filter((c) => c.cutoffMissed && c.status === "open")
+    .map((c) => ({
+      id: `cutoff-missed:${c.id}`,
+      type: "cutoff-missed",
+      severity: "critical",
+      target: { kind: "container", id: c.id },
+      createdAt: state.sailings.find((s) => s.id === c.sailingId)!.cutoffAt,
+    }));
+}
+
 /** A job stored longer than this without being allocated is flagged. */
 export const LONG_STORAGE_MS = 30 * DAY;
 
@@ -102,6 +115,7 @@ function schedulingAlerts(state: DepotState): Alert[] {
 export function deriveAlerts(state: DepotState): Alert[] {
   return [
     ...cutoffAlerts(state),
+    ...cutoffMissedAlerts(state),
     ...overweightAlerts(state),
     ...schedulingAlerts(state),
     ...longStorageAlerts(state),

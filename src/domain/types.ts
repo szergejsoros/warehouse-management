@@ -128,12 +128,21 @@ export interface Container {
   positions: number;
   nominalM3: number;
   maxPayloadKg: number;
+  /** Still open when its sailing's cut-off passed: it will be shut out at sail time. */
+  cutoffMissed: boolean;
 }
 
-export type AlertType = "cutoff-approaching" | "scheduling-conflict" | "long-storage" | "damage" | "overweight";
+export type AlertType =
+  | "cutoff-approaching"
+  | "cutoff-missed"
+  | "scheduling-conflict"
+  | "long-storage"
+  | "damage"
+  | "overweight";
 
 export const ALERT_TYPE_LABEL: Record<AlertType, string> = {
   "cutoff-approaching": "Cut-off approaching",
+  "cutoff-missed": "Missed cut-off",
   "scheduling-conflict": "Scheduling conflict",
   "long-storage": "Long storage",
   damage: "Damaged",

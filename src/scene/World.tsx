@@ -7,6 +7,7 @@ import { useDepot } from "@/store/provider";
 import { CameraRig } from "./CameraRig";
 import { ContainerBay } from "./ContainerBay";
 import { Depot } from "./Depot";
+import { Forklift } from "./Forklift";
 import { SITE } from "./layout";
 import { PALETTE } from "./palette";
 import { ReceivingSlots } from "./ReceivingSlots";
@@ -64,6 +65,7 @@ export default function World({ onReady }: { onReady: () => void }) {
       <ReceivingSlots />
       <Yard />
       <ContainerBay />
+      <Forklift />
       <CameraRig />
     </Canvas>
   );

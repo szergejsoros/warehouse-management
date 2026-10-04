@@ -1,10 +1,8 @@
+import { openNextContainer } from "./sailings";
 import { MINUTE } from "./time";
 import type { CrewId, DepotState, SimTime, TruckId } from "./types";
 
-/**
- * A scheduled moment the sim clock passed. Later tickets hang time-based
- * transitions on these (truck trips, cut-off, sailing; PRD §6.6).
- */
+/** A scheduled moment the sim clock passed; time-based transitions hang on these (PRD §6.6). */
 export type SimEvent =
   | { type: "collection-start" | "collection-end"; at: SimTime; jobRef: string; crewId: CrewId; truckId: TruckId }
   | { type: "cutoff" | "sailing"; at: SimTime; sailingId: string };
@@ -12,29 +10,56 @@ export type SimEvent =
 /**
  * Moves the sim clock forward `minutes` sim minutes and applies the moments it
  * passed (PRD §6.6). Transitions hang on events, not on step size, so one big
- * jump (+1 day) lands where many small ticks do.
+ * jump (+1 day) lands where many small ticks do. Moments are applied a time at
+ * a time, so a sailing opened along the way still has its own moments run.
  */
 export function advance(state: DepotState, minutes: number): { state: DepotState; events: SimEvent[] } {
   if (minutes < 0) throw new RangeError(`The sim clock only runs forward (got ${minutes} minutes)`);
-  const from = state.simTime;
-  const to = from + minutes * MINUTE;
-  const events = eventsBetween(state, from, to);
-  return { state: events.reduce(applyEvent, { ...state, simTime: to }), events };
+  const to = state.simTime + minutes * MINUTE;
+  const events: SimEvent[] = [];
+  let next: DepotState = { ...state, simTime: to };
+  let passed = state.simTime;
+  for (;;) {
+    const due = eventsBetween(next, passed, to);
+    if (due.length === 0) break;
+    passed = due[0].at;
+    const now = due.filter((e) => e.at === passed);
+    next = now.reduce(applyEvent, next);
+    events.push(...now);
+  }
+  return { state: next, events };
 }
 
 /**
  * What a moment changes in the depot. A collection's truck leaving changes no
  * job (the truck's whereabouts derive from the clock); its return brings the
  * goods in, so a still-scheduled job becomes Collected and waits at the dock.
+ * A cut-off flags the sailing's containers that are still open. At sail time
+ * its loaded containers sail with their jobs, an open one is shut out (its
+ * jobs go back to store and the empty box leaves the bay), and a new container
+ * opens for the next weekly sailing.
  */
 function applyEvent(state: DepotState, event: SimEvent): DepotState {
-  if (event.type !== "collection-end") return state;
-  return {
-    ...state,
-    jobs: state.jobs.map((j) =>
-      j.ref === event.jobRef && j.status === "collection-scheduled" ? { ...j, status: "collected" } : j,
-    ),
-  };
+  switch (event.type) {
+    case "collection-start":
+      return state;
+    case "collection-end":
+      return {
+        ...state,
+        jobs: state.jobs.map((j) =>
+          j.ref === event.jobRef && j.status === "collection-scheduled" ? { ...j, status: "collected" } : j,
+        ),
+      };
+    case "cutoff":
+      return {
+        ...state,
+        containers: state.containers.map((c) =>
+          c.sailingId === event.sailingId && c.status === "open" ? { ...c, cutoffMissed: true } : c,
+        ),
+      };
+    case "sailing":
+      return openNextContainer(sail(state, event.sailingId));
+  }
 }
 
 /**
@@ -65,4 +90,22 @@ function eventsBetween(state: DepotState, from: SimTime, to: SimTime): SimEvent[
     }
   }
   return events.sort((a, b) => a.at - b.at);
+}
+
+function sail(state: DepotState, sailingId: string): DepotState {
+  const onSailing = state.containers.filter((c) => c.sailingId === sailingId);
+  const sailed = new Set(onSailing.filter((c) => c.status === "loaded").map((c) => c.id));
+  const shutOut = new Set(onSailing.filter((c) => c.status === "open").map((c) => c.id));
+  return {
+    ...state,
+    jobs: state.jobs.map((j) => {
+      if (j.containerId === null) return j;
+      if (sailed.has(j.containerId)) return { ...j, status: "sailed" };
+      if (shutOut.has(j.containerId)) return { ...j, status: "in-warehouse", containerId: null };
+      return j;
+    }),
+    containers: state.containers
+      .filter((c) => !shutOut.has(c.id))
+      .map((c) => (sailed.has(c.id) ? { ...c, status: "sailed" } : c)),
+  };
 }

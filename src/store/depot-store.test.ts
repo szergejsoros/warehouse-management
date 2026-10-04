@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
 import { deriveAlerts } from "@/domain/alerts";
-import { deriveKpis } from "@/domain/kpis";
+import { deriveKpis, upcomingContainers } from "@/domain/kpis";
 import { nearestFreeSlots } from "@/domain/receiving";
 import { searchDepot } from "@/domain/search";
+import { onTheWater } from "@/domain/sea";
 import { HOUR } from "@/domain/time";
 import { createDepotStore, STORAGE_KEY } from "./depot-store";
 import { createSafeStorage } from "./safe-storage";
@@ -439,5 +440,80 @@ describe("load planner", () => {
     const before = store.getState().depot;
     expect(store.getState().allocateJob(four.ref, "GRXU-401")).toBe(false);
     expect(store.getState().depot).toBe(before);
+  });
+});
+
+describe("load & seal", () => {
+  const grxu401Vaults = () => {
+    const seed = generateSeed();
+    const refs = new Set(seed.jobs.filter((j) => j.containerId === "GRXU-401").map((j) => j.ref));
+    return seed.vaults.filter((v) => refs.has(v.jobRef));
+  };
+
+  it("seals GRXU-401, freeing its rack slots, and sends the forklift from those slots to the bay's first spot", async () => {
+    const store = await openApp(fakeLocalStorage());
+    expect(store.getState().loadAndSeal("GRXU-401")).toBe(true);
+    const { depot, ui } = store.getState();
+    expect(depot.containers.find((c) => c.id === "GRXU-401")!.status).toBe("loaded");
+    expect(deriveKpis(depot).vaultsInStore).toBe(280);
+    expect(ui.loading).toEqual({
+      containerId: "GRXU-401",
+      spot: 0,
+      vaults: grxu401Vaults().map((v, i) => ({
+        vaultId: v.id,
+        slotId: (v.location as { slotId: string }).slotId,
+        position: i + 1,
+      })),
+    });
+    store.getState().finishLoading();
+    expect(store.getState().ui.loading).toBeNull();
+  });
+
+  it("refuses once the cut-off has passed, leaving the depot as it was", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().advanceClock(2 * 24 * 60 + 6 * 60); // Wed 13:00
+    const before = store.getState().depot;
+    expect(store.getState().loadAndSeal("GRXU-401")).toBe(false);
+    expect(store.getState().depot).toBe(before);
+    expect(store.getState().ui.loading).toBeNull();
+  });
+
+  it("won't start a second Load & seal while the forklift is busy", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().loadAndSeal("GRXU-401");
+    const before = store.getState().depot;
+    expect(store.getState().loadAndSeal("GRXU-402")).toBe(false);
+    expect(store.getState().depot).toBe(before);
+    expect(store.getState().ui.loading?.containerId).toBe("GRXU-401");
+  });
+
+  it("lets the forklift finish at once when a sailing leaves while it is loading", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().loadAndSeal("GRXU-401");
+    store.getState().advanceClock(60);
+    expect(store.getState().ui.loading).not.toBeNull();
+    store.getState().skipDay();
+    store.getState().advanceClock(5 * 24 * 60); // past Sat 13:00
+    expect(store.getState().ui.loading).toBeNull();
+  });
+
+  it("stops the forklift on Reset demo", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().loadAndSeal("GRXU-401");
+    store.getState().resetDemo();
+    expect(store.getState().ui.loading).toBeNull();
+  });
+
+  it("after sail time, GRXU-401 is at sea and a new open container is in the bay", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().loadAndSeal("GRXU-401");
+    store.getState().advanceClock(6 * 24 * 60); // Sun 11 Oct 07:00
+    const { depot } = store.getState();
+    expect(depot.containers.find((c) => c.id === "GRXU-401")!.status).toBe("sailed");
+    expect(onTheWater(depot).map((v) => v.containerId)).toContain("GRXU-401");
+    expect(upcomingContainers(depot).map(({ container }) => [container.id, container.status])).toEqual([
+      ["GRXU-402", "open"],
+      ["GRXU-403", "open"],
+    ]);
   });
 });
