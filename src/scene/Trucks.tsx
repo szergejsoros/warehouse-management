@@ -1,7 +1,7 @@
 "use client";
 
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { Group } from "three";
 import { isDriving, truckPhase } from "@/domain/fleet";
 import { MINUTE } from "@/domain/time";
@@ -10,6 +10,8 @@ import { useDepot } from "@/store/provider";
 import { Block } from "./Block";
 import { TRUCK_LENGTH, TRUCK_WIDTH, truckPose } from "./layout";
 import { PALETTE } from "./palette";
+import { SelectionMarker, useIsSelected, useSelectable } from "./SelectionMarker";
+import { TruckLivery } from "./TruckLivery";
 
 const WHEEL = 0.5;
 
@@ -27,7 +29,7 @@ function TruckModel({ kind }: { kind: Truck["kind"] }) {
   return (
     <>
       <Block position={[rear + body / 2, deck + boxHeight / 2, 0]} size={[body, boxHeight, width]} color={PALETTE.truckBody} />
-      <Block position={[rear + body / 2, deck + 0.35, width / 2 + 0.01]} size={[body - 0.4, 0.3, 0.02]} color={PALETTE.truckCab} />
+      <TruckLivery centre={[rear + body / 2, deck + boxHeight / 2, 0]} size={[body, boxHeight, width]} />
       <Block position={[length / 2 - cab / 2, deck + 1.1, 0]} size={[cab, 2.2, width]} color={PALETTE.truckCab} />
       <Block position={[length / 2 - 0.02, deck + 1.55, 0]} size={[0.06, 0.8, width - 0.4]} color={PALETTE.cut} />
       <Block position={[0, deck - 0.2, 0]} size={[length - 0.2, 0.3, width - 0.6]} color={PALETTE.upright} />
@@ -39,6 +41,21 @@ function TruckModel({ kind }: { kind: Truck["kind"] }) {
           </mesh>
         )),
       )}
+    </>
+  );
+}
+
+/** A truck that can be clicked for where it is and the job it's on; its marker rides along with it. */
+function SelectableTruck({ truck }: { truck: Truck }) {
+  const selection = useMemo(() => ({ kind: "truck" as const, truckId: truck.id }), [truck.id]);
+  const selected = useIsSelected(selection);
+  const handlers = useSelectable(selection);
+  return (
+    <>
+      <group {...handlers}>
+        <TruckModel kind={truck.kind} />
+      </group>
+      {selected && <SelectionMarker selection={selection} footprint={[TRUCK_LENGTH[truck.kind], TRUCK_WIDTH]} height={5.2} />}
     </>
   );
 }
@@ -84,7 +101,7 @@ export function Trucks() {
     <>
       {depot.trucks.map((truck, i) => (
         <group key={truck.id} ref={(g) => void (groups.current[i] = g)}>
-          <TruckModel kind={truck.kind} />
+          <SelectableTruck truck={truck} />
         </group>
       ))}
     </>

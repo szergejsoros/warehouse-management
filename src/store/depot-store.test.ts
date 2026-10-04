@@ -443,6 +443,28 @@ describe("load planner", () => {
   });
 });
 
+describe("selection in 3D", () => {
+  it("rings a clicked container and makes it the Load Planner's tab; a click on empty ground clears it", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().select({ kind: "container", containerId: "GRXU-403" });
+    expect(store.getState().ui.selected).toEqual({ kind: "container", containerId: "GRXU-403" });
+    expect(store.getState().ui.plannerContainerId).toBe("GRXU-403");
+    store.getState().select({ kind: "truck", truckId: "T2" });
+    expect(store.getState().ui.plannerContainerId).toBe("GRXU-403");
+    store.getState().select(null);
+    expect(store.getState().ui.selected).toBeNull();
+  });
+
+  it("keeps the selection across camera presets, and clears it on Reset demo", async () => {
+    const store = await openApp(fakeLocalStorage());
+    store.getState().select({ kind: "forklift" });
+    store.getState().setPreset("sea");
+    expect(store.getState().ui.selected).toEqual({ kind: "forklift" });
+    store.getState().resetDemo();
+    expect(store.getState().ui.selected).toBeNull();
+  });
+});
+
 describe("load & seal", () => {
   const grxu401Vaults = () => {
     const seed = generateSeed();
@@ -514,6 +536,8 @@ describe("load & seal", () => {
     expect(upcomingContainers(depot).map(({ container }) => [container.id, container.status])).toEqual([
       ["GRXU-402", "open"],
       ["GRXU-403", "open"],
+      ["GRXU-404", "open"],
+      ["GRXU-405", "open"],
     ]);
   });
 });

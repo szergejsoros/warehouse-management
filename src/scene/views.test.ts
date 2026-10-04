@@ -38,8 +38,9 @@ describe("viewFor", () => {
     expect(yz).toBeLessThan(PARKING[PARKING.length - 1].z1 + 4);
 
     const [lx, , lz] = viewFor("load-planner").target;
-    const [cx, cz] = CONTAINER_SPOTS[0];
-    expect(Math.hypot(lx - cx, lz - cz)).toBeLessThan(8);
+    const [cx] = CONTAINER_SPOTS[0];
+    const middleZ = (CONTAINER_SPOTS[0][1] + CONTAINER_SPOTS[CONTAINER_SPOTS.length - 1][1]) / 2;
+    expect(Math.hypot(lx - cx, lz - middleZ)).toBeLessThan(8);
 
     const [, , sz] = viewFor("sea").target;
     expect(sz).toBeGreaterThanOrEqual(ROAD.z0 - 6);
@@ -72,7 +73,7 @@ describe("focusView", () => {
   });
 
   it("frames a container on its spot in the bay, closer than the Load Planner preset", () => {
-    for (const spot of [0, 1]) {
+    for (let spot = 0; spot < CONTAINER_SPOTS.length; spot++) {
       const view = focusView({ kind: "container", spot });
       const [cx, cz] = CONTAINER_SPOTS[spot];
       expect(Math.hypot(view.target[0] - cx, view.target[2] - cz)).toBeLessThan(1);

@@ -158,17 +158,17 @@ describe("advance", () => {
     const sealed = loadAndSeal(generateSeed(), "GRXU-401");
     const sunday = advance(sealed, 6 * 24 * 60).state; // Sun 11 Oct 07:00
     const bay = upcomingContainers(sunday);
-    expect(bay.map(({ container }) => container.id)).toEqual(["GRXU-402", "GRXU-403"]);
+    expect(bay.map(({ container }) => container.id)).toEqual(["GRXU-402", "GRXU-403", "GRXU-404", "GRXU-405"]);
 
-    const { container, sailing } = bay[1];
+    const { container, sailing } = bay[3];
     expect(container).toMatchObject({ status: "open", type: "40HC", positions: 8, cutoffMissed: false });
-    expect(sunday.jobs.some((j) => j.containerId === "GRXU-403")).toBe(false);
+    expect(sunday.jobs.some((j) => j.containerId === "GRXU-405")).toBe(false);
     expect(sailing).toMatchObject({
-      id: "S26-43",
-      voyage: "43S",
-      cutoffAt: Date.UTC(2026, 9, 21, 13),
-      sailsAt: Date.UTC(2026, 9, 24, 13),
-      etaAt: Date.UTC(2026, 11, 8, 13),
+      id: "S26-45",
+      voyage: "45S",
+      cutoffAt: Date.UTC(2026, 10, 4, 13),
+      sailsAt: Date.UTC(2026, 10, 7, 13),
+      etaAt: Date.UTC(2026, 11, 22, 13),
     });
     expect(sailing.vessel).toEqual(expect.any(String));
   });
@@ -185,7 +185,12 @@ describe("advance", () => {
     ]);
     expect(onTheWater(sunday).map((v) => v.containerId)).not.toContain("GRXU-401");
     // The next weekly sailing still gets its container.
-    expect(upcomingContainers(sunday).map(({ container }) => container.id)).toEqual(["GRXU-402", "GRXU-403"]);
+    expect(upcomingContainers(sunday).map(({ container }) => container.id)).toEqual([
+      "GRXU-402",
+      "GRXU-403",
+      "GRXU-404",
+      "GRXU-405",
+    ]);
   });
 
   it("runs the sailings it opens along the way: three weeks in one jump land where hourly steps do", () => {
@@ -195,7 +200,7 @@ describe("advance", () => {
     const stepped = advanceInSteps(sealed, weeks, 60);
     expect(oneJump.state).toEqual(stepped.state);
     expect(oneJump.events).toEqual(stepped.events);
-    // S26-43, opened when S26-41 sailed, passed its own cut-off and sail time in the jump.
+    // Each week's cut-off and sailing fires once, in order, in the jump as in the steps.
     expect(oneJump.events.filter((e) => e.type !== "collection-start" && e.type !== "collection-end").map(describeEvent)).toEqual([
       "13:00 cutoff S26-41",
       "13:00 sailing S26-41",

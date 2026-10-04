@@ -25,6 +25,7 @@ import {
   type ReadySort,
 } from "@/domain/consolidation";
 import { upcomingContainers } from "@/domain/kpis";
+import { BAY_SPOTS } from "@/domain/search";
 import { CONTAINER_STATUS_LABEL, type Container, type Sailing } from "@/domain/types";
 import { CONTAINER_COLOUR, TINT_COLOUR } from "@/scene/palette";
 import { useDepot } from "@/store/provider";
@@ -37,7 +38,7 @@ const READY = "ready";
 
 /** What a dragged job and a drop target carry. */
 type DragData = { load: JobLoad };
-/** A container's tile or contents list; the ready list has no container. */
+/** A container's tab or contents list; the ready list has no container. */
 type DropData = { containerId?: string };
 
 interface BayContainer {
@@ -47,7 +48,7 @@ interface BayContainer {
   colour: string;
 }
 
-/** The floating cards of the Load Planner preset (PRD §6.3): the container bay and the load planner, sharing one drag. */
+/** The floating card of the Load Planner preset (PRD §6.3). */
 export function LoadPlannerCards() {
   const active = useDepot((s) => s.ui.activePreset === "load-planner");
   if (!active) return null;
@@ -67,7 +68,7 @@ function LoadPlanner() {
   const bay = useMemo(
     (): BayContainer[] =>
       upcomingContainers(depot)
-        .slice(0, CONTAINER_COLOUR.length)
+        .slice(0, BAY_SPOTS)
         .map((c, i) => ({ ...c, fill: fillStats(depot, c.container.id), colour: CONTAINER_COLOUR[i] })),
     [depot],
   );
@@ -101,12 +102,10 @@ function LoadPlanner() {
       onDragEnd={onDragEnd}
       onDragCancel={() => setDragging(null)}
     >
-      <div className="absolute top-24 right-[68px] z-10">
-        <ContainerBayCard bay={bay} selectedId={selected?.container.id} />
-      </div>
       {selected && (
-        <div className="absolute bottom-4 left-[84px] z-10">
+        <div className="absolute right-[68px] bottom-4 z-10">
           <PlannerCard
+            bay={bay}
             selected={selected}
             ready={ready}
             contents={contents}
@@ -121,82 +120,13 @@ function LoadPlanner() {
   );
 }
 
-/** The two containers in the bay: sailing, cut-off, fill and limits. Click one to plan it, or drop a job on it. */
-function ContainerBayCard({ bay, selectedId }: { bay: BayContainer[]; selectedId?: string }) {
-  return (
-    <Card className="w-80 p-4">
-      <CardTitle aside="London Gateway → Sydney">Container bay</CardTitle>
-      <ul className="mt-3 flex flex-col gap-2">
-        {bay.map((b) => (
-          <ContainerTile key={b.container.id} item={b} selected={b.container.id === selectedId} />
-        ))}
-      </ul>
-      <p className="mt-3 flex items-center gap-2 text-[11px] text-muted">
-        <span
-          className="size-2.5 rounded-[3px] border"
-          style={{ background: `${TINT_COLOUR.allocated}73`, borderColor: TINT_COLOUR.allocated }}
-        />
-        Allocated vaults glow in the racks and show inside as planned positions until loaded.
-      </p>
-    </Card>
-  );
-}
-
-function ContainerTile({ item, selected }: { item: BayContainer; selected: boolean }) {
-  const simTime = useDepot((s) => s.depot.simTime);
-  const select = useDepot((s) => s.selectPlannerContainer);
-  const { container, sailing, fill, colour } = item;
-  const open = container.status === "open";
-  const { setNodeRef, isOver } = useDroppable({
-    id: `tile:${container.id}`,
-    data: { containerId: container.id } satisfies DropData,
-    disabled: !open || container.cutoffMissed,
-  });
-  const overweight = isOverweight(container, fill);
-
-  return (
-    <li ref={setNodeRef}>
-      <button
-        type="button"
-        onClick={() => select(container.id)}
-        aria-pressed={selected}
-        className={`w-full rounded-xl border bg-white/80 px-3 py-2.5 text-left text-[13px] transition-colors ${
-          isOver ? "border-accent bg-accent-soft" : selected ? "border-accent/60 ring-2 ring-accent/25" : "border-line/70 hover:border-accent/40"
-        }`}
-      >
-        <div className="flex items-center gap-2">
-          <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: colour }} />
-          <span className="flex-1 font-semibold">{container.id}</span>
-          <span className="text-sm font-bold tabular-nums">{Math.round(fill.fillPct)}%</span>
-        </div>
-        <p className="mt-0.5 text-[11px] text-muted">
-          {sailing.vessel} · sails {formatSimDay(sailing.sailsAt)} ·{" "}
-          {!open ? (
-            <span className="font-semibold text-ink">{CONTAINER_STATUS_LABEL[container.status]}</span>
-          ) : container.cutoffMissed ? (
-            <span className="font-semibold text-crit">missed cut-off</span>
-          ) : (
-            <>cut-off in {formatCountdown(sailing.cutoffAt - simTime)}</>
-          )}
-        </p>
-        <div className="mt-2">
-          <HatchProgress value={fill.fillPct / 100} size="sm" label={`${container.id} fill`} />
-        </div>
-        <div className="mt-1.5 flex justify-between text-[11px] text-muted tabular-nums">
-          <span>
-            {fill.positionsUsed}/{container.positions} positions
-          </span>
-          <span className={overweight ? "font-semibold text-crit" : ""}>
-            {formatNumber(fill.grossKg)} / {formatNumber(container.maxPayloadKg)} kg
-          </span>
-        </div>
-      </button>
-    </li>
-  );
-}
-
-/** Ready jobs in store beside the selected container's contents; drag between them, or onto the other container. */
+/**
+ * The Load Planner (PRD §6.3): a tab per container in the bay, and the picked
+ * one's contents above the ready jobs in store. Drag between the lists, or onto
+ * another container's tab.
+ */
 function PlannerCard({
+  bay,
   selected,
   ready,
   contents,
@@ -204,6 +134,7 @@ function PlannerCard({
   onSort,
   refused,
 }: {
+  bay: BayContainer[];
   selected: BayContainer;
   ready: JobLoad[];
   contents: JobLoad[];
@@ -215,15 +146,35 @@ function PlannerCard({
   const loadAndSeal = useDepot((s) => s.loadAndSeal);
   const forkliftBusy = useDepot((s) => s.ui.loading !== null);
   const depot = useDepot((s) => s.depot);
-  const { container, fill } = selected;
+  const { container } = selected;
   const open = container.status === "open";
   const plannable = open && !container.cutoffMissed;
   const blocker = forkliftBusy ? "the forklift is busy" : sealBlocker(depot, container.id);
 
   return (
-    <Card className="flex w-[640px] flex-col p-4">
-      <CardTitle aside={refused ?? "Drag jobs between the lists, or onto the other container"}>Load Planner</CardTitle>
-      <div className="mt-3 grid h-[340px] grid-cols-2 gap-3">
+    <Card className="flex w-[294px] flex-col p-4">
+      <CardTitle aside="→ Sydney">Load Planner</CardTitle>
+      <div className="mt-3 flex gap-1 rounded-xl bg-canvas/70 p-1" role="tablist" aria-label="Containers in the bay">
+        {bay.map((b) => (
+          <ContainerTab key={b.container.id} item={b} selected={b.container.id === container.id} />
+        ))}
+      </div>
+      <div className="mt-2">
+        <ContainerSummary item={selected} />
+      </div>
+      <p className={`mt-2 truncate px-1 text-[11px] ${refused ? "font-semibold text-crit" : "text-muted"}`}>
+        {refused ?? "Drag jobs between the lists, or onto a tab."}
+      </p>
+      <div className="mt-1.5 flex flex-col gap-2">
+        <JobList
+          id={`contents:${container.id}`}
+          containerId={plannable ? container.id : undefined}
+          title={`${container.id} contents`}
+          jobs={contents}
+          empty="Nothing allocated yet. Drag jobs here or suggest a load."
+          movable={plannable}
+          className="h-[136px]"
+        />
         <JobList
           id={READY}
           title="Ready jobs in store"
@@ -249,46 +200,110 @@ function PlannerCard({
           }
           jobs={ready}
           empty="No jobs waiting in store."
-        />
-        <JobList
-          id={`contents:${container.id}`}
-          containerId={plannable ? container.id : undefined}
-          title={`${container.id} contents`}
-          aside={
-            <span className="text-[11px] text-muted tabular-nums">
-              {formatNumber(fill.cargoM3)} m³ · {fill.positionsUsed}/{container.positions}
-            </span>
-          }
-          jobs={contents}
-          empty="Nothing allocated yet. Drag jobs here or suggest a load."
-          movable={plannable}
+          className="h-[190px]"
         />
       </div>
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <p className="text-[11px] text-muted">
-          {blocker && open ? `Can't seal: ${blocker}.` : "Oldest in storage first, within m³, positions and payload."}
-        </p>
-        <div className="flex shrink-0 gap-2">
-          <button
-            type="button"
-            disabled={!plannable}
-            onClick={() => suggestLoad(container.id)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-accent/40 bg-white px-3.5 py-2 text-[13px] font-semibold text-accent shadow-sm hover:bg-accent-soft disabled:opacity-40"
-          >
-            <Sparkles size={14} /> Suggest load
-          </button>
-          <button
-            type="button"
-            disabled={blocker !== null}
-            title={blocker ? `Can't seal: ${blocker}` : `Load ${container.id} and seal it`}
-            onClick={() => loadAndSeal(container.id)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3.5 py-2 text-[13px] font-semibold text-white shadow-sm hover:bg-accent/90 disabled:opacity-40"
-          >
-            <PackageCheck size={14} /> Load &amp; seal
-          </button>
-        </div>
+      <p className="mt-2.5 flex items-center gap-2 text-[11px] text-muted">
+        <span
+          className="size-2.5 shrink-0 rounded-[3px] border"
+          style={{ background: `${TINT_COLOUR.allocated}73`, borderColor: TINT_COLOUR.allocated }}
+        />
+        {blocker && open ? `Can't seal: ${blocker}.` : "Allocated vaults glow in the racks."}
+      </p>
+      <div className="mt-2.5 flex justify-end gap-2">
+        <button
+          type="button"
+          disabled={!plannable}
+          title="Oldest in storage first, within m³, positions and payload"
+          onClick={() => suggestLoad(container.id)}
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-accent/40 bg-white px-2 py-2 text-[12px] whitespace-nowrap font-semibold text-accent shadow-sm hover:bg-accent-soft disabled:opacity-40"
+        >
+          <Sparkles size={14} /> Suggest load
+        </button>
+        <button
+          type="button"
+          disabled={blocker !== null}
+          title={blocker ? `Can't seal: ${blocker}` : `Load ${container.id} and seal it`}
+          onClick={() => loadAndSeal(container.id)}
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-2 py-2 text-[12px] whitespace-nowrap font-semibold text-white shadow-sm hover:bg-accent/90 disabled:opacity-40"
+        >
+          <PackageCheck size={14} /> Load &amp; seal
+        </button>
       </div>
     </Card>
+  );
+}
+
+/** One tab per container in the bay: click to plan it, or drop a job on it. */
+function ContainerTab({ item, selected }: { item: BayContainer; selected: boolean }) {
+  const select = useDepot((s) => s.selectPlannerContainer);
+  const { container, fill, colour } = item;
+  const { setNodeRef, isOver } = useDroppable({
+    id: `tile:${container.id}`,
+    data: { containerId: container.id } satisfies DropData,
+    disabled: container.status !== "open" || container.cutoffMissed,
+  });
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      role="tab"
+      aria-selected={selected}
+      aria-label={`${container.id}, ${Math.round(fill.fillPct)}% full`}
+      onClick={() => select(container.id)}
+      className={`flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-lg border px-1 py-1.5 text-left transition-colors ${
+        isOver
+          ? "border-accent bg-accent-soft"
+          : selected
+            ? "border-accent/60 bg-white shadow-sm ring-2 ring-accent/20"
+            : "border-transparent bg-white/40 hover:border-accent/30 hover:bg-white/70"
+      }`}
+    >
+      <span className="truncate text-[10px] font-semibold">
+        <span className="font-normal text-muted">GRXU-</span>
+        {container.id.replace("GRXU-", "")}
+      </span>
+      <span className="flex max-w-full items-center gap-1.5 text-[13px] font-bold tabular-nums">
+        <span className="size-2 shrink-0 rounded-[2px]" style={{ background: colour }} />
+        {container.status === "open" ? (
+          `${Math.round(fill.fillPct)}%`
+        ) : (
+          <span className="truncate text-[11px]">{CONTAINER_STATUS_LABEL[container.status]}</span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+/** The picked container at a glance: sailing, cut-off, fill and limits. */
+function ContainerSummary({ item }: { item: BayContainer }) {
+  const simTime = useDepot((s) => s.depot.simTime);
+  const { container, sailing, fill } = item;
+  const overweight = isOverweight(container, fill);
+  return (
+    <div className="rounded-xl border border-line/70 bg-white/80 px-3 py-2.5 text-[13px]">
+      <p className="text-[11px] text-muted">
+        {sailing.vessel} · sails {formatSimDay(sailing.sailsAt)} ·{" "}
+        {container.status !== "open" ? (
+          <span className="font-semibold text-ink">{CONTAINER_STATUS_LABEL[container.status]}</span>
+        ) : container.cutoffMissed ? (
+          <span className="font-semibold text-crit">missed cut-off</span>
+        ) : (
+          <>cut-off in {formatCountdown(sailing.cutoffAt - simTime)}</>
+        )}
+      </p>
+      <div className="mt-2">
+        <HatchProgress value={fill.fillPct / 100} size="sm" label={`${container.id} fill`} />
+      </div>
+      <div className="mt-1.5 flex justify-between text-[11px] text-muted tabular-nums">
+        <span>
+          {fill.positionsUsed}/{container.positions} positions · {formatNumber(fill.cargoM3)} m³
+        </span>
+        <span className={overweight ? "font-semibold text-crit" : ""}>
+          {formatNumber(fill.grossKg)} / {formatNumber(container.maxPayloadKg)} kg
+        </span>
+      </div>
+    </div>
   );
 }
 
@@ -300,15 +315,17 @@ function JobList({
   jobs,
   empty,
   movable = true,
+  className = "",
 }: {
   id: string;
   /** The container a job dropped here is allocated to; none for the ready list. */
   containerId?: string;
   title: string;
-  aside: React.ReactNode;
+  aside?: React.ReactNode;
   jobs: JobLoad[];
   empty: string;
   movable?: boolean;
+  className?: string;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id, data: { containerId } satisfies DropData, disabled: !movable });
   return (
@@ -317,7 +334,7 @@ function JobList({
       aria-label={title}
       className={`flex min-h-0 flex-col rounded-xl border p-2 transition-colors ${
         isOver ? "border-accent bg-accent-soft/70" : "border-line/70 bg-white/50"
-      }`}
+      } ${className}`}
     >
       <header className="flex items-center justify-between gap-2 px-1 pb-2">
         <h3 className="text-[13px] font-semibold">
@@ -360,13 +377,13 @@ function JobRow({ load, overlay = false }: { load: JobLoad; overlay?: boolean })
   return (
     <div
       aria-label={`${load.ref}, ${load.customer}`}
-      className={`rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12px] ${overlay ? "w-[290px] shadow-card" : ""}`}
+      className={`rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12px] ${overlay ? "w-[246px] shadow-card" : ""}`}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="truncate font-semibold">{load.customer}</span>
         <span className="shrink-0 font-semibold tabular-nums">{formatNumber(load.cargoM3)} m³</span>
       </div>
-      <div className="mt-0.5 flex justify-between gap-2 text-[11px] text-muted tabular-nums">
+      <div className="mt-0.5 flex flex-wrap justify-between gap-x-2 text-[11px] text-muted tabular-nums">
         <span>
           {load.ref} · {plural(load.daysInStore, "day")} in store
         </span>

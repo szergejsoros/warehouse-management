@@ -12,6 +12,9 @@ export interface Voyage {
   position: LonLat;
 }
 
+/** Where every sailing is bound: the weekly service ends at Sydney. */
+export const DESTINATION = { port: "Sydney", country: "Australia" } as const;
+
 /** A point on the globe as [longitude, latitude] in degrees, east and north positive. */
 export type LonLat = [lon: number, lat: number];
 
@@ -94,4 +97,13 @@ export function onTheWater(state: DepotState): Voyage[] {
     })
     .filter((v) => v.progress >= 0 && v.progress < 1)
     .sort((a, b) => a.etaAt - b.etaAt);
+}
+
+/** How many ships Sea tracking follows, so the map and the river stay readable. */
+export const SHIPS_TRACKED = 3;
+
+/** The ships Sea tracking follows: the latest sailings still at sea, nearest arrival first. */
+export function trackedShips(state: DepotState): Voyage[] {
+  const voyages = onTheWater(state);
+  return voyages.slice(Math.max(voyages.length - SHIPS_TRACKED, 0));
 }

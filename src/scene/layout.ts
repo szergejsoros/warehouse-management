@@ -141,11 +141,8 @@ export function pointAlong(path: Vec3[], t: number): Vec3 {
 /** Outside of a 40ft high-cube container (metres). */
 export const CONTAINER = { length: 12.2, width: 2.44, height: 2.9, floor: 0.15 };
 
-/** Centres (x, z) of the bay's two container spots: the next sailing's, then the following one's. */
-export const CONTAINER_SPOTS: [x: number, z: number][] = [
-  [56, 31],
-  [56, 37],
-];
+/** Centres (x, z) of the bay's four container spots, the next sailing's first. */
+export const CONTAINER_SPOTS: [x: number, z: number][] = [27, 31.5, 36, 40.5].map((z): [number, number] => [56, z]);
 
 /** Ground under the container on `spot`. Its doors open at the x0 end, facing the depot. */
 export function containerFootprint(spot: number): Footprint {
@@ -171,6 +168,33 @@ export function containerVaultPosition(spot: number, position: number): Vec3 {
 export const ROAD = { z0: 49, z1: 56 };
 export const FENCE_Z = 46;
 export const GATE: Footprint = { x0: 64, z0: FENCE_Z - 1, x1: 72, z1: FENCE_Z + 1 };
+
+/**
+ * The Thames beyond the road: the site plate's edge is the quay, the water
+ * a little below it. Ships sail it from the London end (x0) out to sea (x1).
+ */
+export const RIVER = { x0: -40, z0: SITE.z1, x1: 130, z1: 92, level: -1 };
+
+/** A feeder ship's hull, bow to stern and beam. */
+export const SHIP = { length: 22, beam: 5.6 };
+
+/** The two fairway lanes down the river; ships on alternate weekly sailings take alternate lanes. */
+const SHIP_LANES_Z = [70, 81];
+/** Where a ship's centre is at the start and the end of its voyage: the stretch of river in the Sea tracking shot. */
+const SHIP_RUN = { from: -6, to: 108 };
+
+/**
+ * Where a ship stands on the river after sailing `progress` (0–1) of its
+ * voyage, in `lane` (0 or 1): along the fairway by progress, bow downstream
+ * (heading 0, towards +x). The river is a stand-in for the whole passage.
+ */
+export function shipPose(progress: number, lane: number): { position: Vec3; heading: number } {
+  const t = Math.min(Math.max(progress, 0), 1);
+  return {
+    position: [SHIP_RUN.from + (SHIP_RUN.to - SHIP_RUN.from) * t, RIVER.level, SHIP_LANES_Z[lane % SHIP_LANES_Z.length]],
+    heading: 0,
+  };
+}
 
 /** Tree positions (x, z): a row along the depot front, and a screen down the yard's far edge. */
 export const TREES: [x: number, z: number][] = [
@@ -408,16 +432,21 @@ export interface ForkliftPose {
   heading: number;
 }
 
-export function forkliftPose(trip: ForkliftTrip, t: number): ForkliftPose {
-  const { path, ground } = trip;
-  const legs = path.slice(1).map((b, i) => Math.hypot(...b.map((v, k) => v - path[i][k])));
-  // Each leg faces the way it drives (backwards for a reversing first leg); a straight lift keeps the last heading.
+/** Each leg's heading: the way it drives (backwards for a reversing first leg); a straight lift keeps the last heading. */
+function legHeadings({ path, reversing }: ForkliftTrip): number[] {
   const headings: number[] = [];
   path.slice(1).forEach((b, i) => {
     const [dx, dz] = [b[0] - path[i][0], b[2] - path[i][2]];
-    const flip = trip.reversing && i === 0 ? -1 : 1;
+    const flip = reversing && i === 0 ? -1 : 1;
     headings.push(Math.hypot(dx, dz) < 1e-9 ? (headings[i - 1] ?? 0) : Math.atan2(-dz * flip, dx * flip));
   });
+  return headings;
+}
+
+export function forkliftPose(trip: ForkliftTrip, t: number): ForkliftPose {
+  const { path, ground } = trip;
+  const legs = path.slice(1).map((b, i) => Math.hypot(...b.map((v, k) => v - path[i][k])));
+  const headings = legHeadings(trip);
   const end = { load: path[path.length - 1], ground: ground[ground.length - 1], heading: headings[headings.length - 1] ?? 0 };
   if (t >= 1) return end;
   let rest = Math.max(t, 0) * legs.reduce((sum, l) => sum + l, 0);
@@ -434,4 +463,79 @@ export function forkliftPose(trip: ForkliftTrip, t: number): ForkliftPose {
     rest -= legs[i];
   }
   return end;
+}
+
+/**
+ * How the forklift drives: metres a second on the flat (on average over a leg,
+ * pulling away and braking included), metres a second the forks rise or fall,
+ * radians a second it turns on the spot, and the seconds it spends at the end
+ * of a run sliding its forks under a vault or setting one down.
+ */
+export const FORKLIFT_MOTION = { drive: 18, lift: 1.4, turn: 4, handle: 0.5 } as const;
+
+/** Ease in and out: pull away gently, brake gently. */
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
+/** The signed shortest turn from heading `a` to heading `b`. */
+const turnBetween = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+
+/**
+ * A run timed the way a forklift drives it (PRD §6.3): it stops at each corner
+ * and turns on the spot, pulls away and brakes on every leg, lifts and lowers
+ * at standstill, and pauses at the end to pick up or set down its vault. Pass
+ * `endHeading` to have it turn to face that way once it arrives, and park.
+ * `poseAt(seconds)` gives where it is that far into the run.
+ */
+export function forkliftDrive(trip: ForkliftTrip, endHeading?: number): { seconds: number; poseAt: (s: number) => ForkliftPose } {
+  const { path, ground } = trip;
+  const headings = legHeadings(trip);
+  const phases: { seconds: number; pose: (t: number) => ForkliftPose }[] = [];
+  let heading = headings[0] ?? endHeading ?? 0;
+  const turnTo = (at: number, to: number) => {
+    const from = heading;
+    const turn = turnBetween(from, to);
+    if (Math.abs(turn) > 1e-3) {
+      phases.push({
+        seconds: Math.abs(turn) / FORKLIFT_MOTION.turn,
+        pose: (t) => ({ load: path[at], ground: ground[at], heading: from + turn * smoothstep(t) }),
+      });
+    }
+    heading = to;
+  };
+  path.slice(1).forEach((b, i) => {
+    const a = path[i];
+    turnTo(i, headings[i]);
+    const flat = Math.hypot(b[0] - a[0], b[2] - a[2]);
+    // A leg on the spot is a lift; a ramp lifts the forks with the ground, so it is just driven.
+    const seconds = flat < 1e-9 ? Math.abs(b[1] - a[1]) / FORKLIFT_MOTION.lift : flat / FORKLIFT_MOTION.drive;
+    if (seconds <= 0) return;
+    phases.push({
+      seconds,
+      pose: (t) => {
+        const share = smoothstep(t);
+        return {
+          load: a.map((v, k) => v + (b[k] - v) * share) as Vec3,
+          ground: ground[i] + (ground[i + 1] - ground[i]) * share,
+          heading: headings[i],
+        };
+      },
+    });
+  });
+  const last = path.length - 1;
+  if (endHeading !== undefined) turnTo(last, endHeading);
+  const end: ForkliftPose = { load: path[last], ground: ground[last], heading };
+  // Parked, there's nothing to handle.
+  if (endHeading === undefined) phases.push({ seconds: FORKLIFT_MOTION.handle, pose: () => end });
+
+  const seconds = phases.reduce((sum, p) => sum + p.seconds, 0);
+  return {
+    seconds,
+    poseAt: (s) => {
+      let rest = Math.max(s, 0);
+      for (const phase of phases) {
+        if (rest < phase.seconds) return phase.pose(rest / phase.seconds);
+        rest -= phase.seconds;
+      }
+      return end;
+    },
+  };
 }

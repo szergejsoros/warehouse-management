@@ -123,6 +123,8 @@ describe("vaultLegend on the seed scenario", () => {
     expect(vaultLegend(seed, "sailing")).toEqual([
       { tint: "next-sailing", count: 7, containerId: "GRXU-401", sailsAt: Date.UTC(2026, 9, 10, 13) },
       { tint: "following-sailing", count: 3, containerId: "GRXU-402", sailsAt: Date.UTC(2026, 9, 17, 13) },
+      { tint: "third-sailing", count: 0, containerId: "GRXU-403", sailsAt: Date.UTC(2026, 9, 24, 13) },
+      { tint: "fourth-sailing", count: 0, containerId: "GRXU-404", sailsAt: Date.UTC(2026, 9, 31, 13) },
       { tint: "unallocated", count: 277 },
     ]);
   });

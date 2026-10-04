@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
 import { trucksToday, type TruckPhase } from "@/domain/fleet";
+import { onTheWater } from "@/domain/sea";
 import { ALL_SLOTS, quarantineSlotId, rackSlotId } from "@/domain/slots";
 import {
   CONTAINER,
@@ -10,7 +11,9 @@ import {
   containerVaultPosition,
   DEPOT,
   DOCKS,
+  FORKLIFT_MOTION,
   FORKLIFT_PARK,
+  forkliftDrive,
   forkliftPose,
   GATE,
   loadingTrips,
@@ -28,6 +31,9 @@ import {
   type TruckPose,
   type Vec3,
   VAULT_SIZE,
+  RIVER,
+  SHIP,
+  shipPose,
   slotPosition,
 } from "./layout";
 
@@ -352,5 +358,78 @@ describe("forkliftPose", () => {
     expect(end.load).toEqual(containerVaultPosition(0, 8));
     expect(end.heading).toBeCloseTo(0);
     expect(forkliftPose(toSlot, 1).load).toEqual(slotPosition(slotId));
+  });
+});
+
+describe("forkliftDrive: a run timed the way a forklift drives it", () => {
+  const slotId = rackSlotId("E", 4, 3);
+  const trips = loadingTrips([{ vaultId: "J-V1", slotId, spot: 0, position: 8 }]);
+  const [toSlot, laden, home] = trips;
+  const drive = forkliftDrive(laden);
+  const samples = (n: number) => Array.from({ length: n + 1 }, (_, i) => drive.poseAt((i / n) * drive.seconds));
+
+  it("goes from the slot to the vault's container position", () => {
+    expect(drive.poseAt(0).load).toEqual(slotPosition(slotId));
+    expect(drive.poseAt(drive.seconds).load).toEqual(containerVaultPosition(0, 8));
+  });
+
+  it("takes as long as driving its length at forklift speed, plus lifting, turning and setting the vault down", () => {
+    const length = laden.path.slice(1).reduce((sum, b, i) => sum + Math.hypot(b[0] - laden.path[i][0], b[2] - laden.path[i][2]), 0);
+    expect(drive.seconds).toBeGreaterThan(length / FORKLIFT_MOTION.drive + FORKLIFT_MOTION.handle);
+    const load = trips.reduce((sum, trip, i) => sum + forkliftDrive(trip, i === trips.length - 1 ? 0 : undefined).seconds, 0);
+    // One vault takes long enough to watch, without dragging.
+    expect(load).toBeGreaterThan(8);
+    expect(load).toBeLessThan(30);
+  });
+
+  it("never jumps: it pulls away, brakes and turns smoothly", () => {
+    const poses = samples(2000);
+    poses.slice(1).forEach((p, i) => {
+      const q = poses[i];
+      expect(Math.hypot(...p.load.map((v, k) => v - q.load[k]))).toBeLessThan(0.5);
+      expect(Math.abs(Math.atan2(Math.sin(p.heading - q.heading), Math.cos(p.heading - q.heading)))).toBeLessThan(0.15);
+    });
+  });
+
+  it("stops at each corner instead of cutting it", () => {
+    const corner = laden.path[3];
+    expect(samples(4000).some((p) => p.load.every((v, k) => Math.abs(v - corner[k]) < 1e-9))).toBe(true);
+  });
+
+  it("turns to its parking heading on the way home", () => {
+    expect(forkliftDrive(home, 0).poseAt(Infinity).heading).toBe(0);
+    expect(forkliftDrive(toSlot).poseAt(Infinity).load).toEqual(slotPosition(slotId));
+  });
+});
+
+describe("shipPose: a ship's place on the river", () => {
+  const hull = ([x, , z]: Vec3) => ({ x0: x - SHIP.length / 2, x1: x + SHIP.length / 2, z0: z - SHIP.beam / 2, z1: z + SHIP.beam / 2 });
+
+  it("keeps a ship's hull on the water, beyond the site, from the start of its voyage to the end", () => {
+    for (const lane of [0, 1]) {
+      for (const progress of [-0.2, 0, 0.5, 1, 1.3]) {
+        const { x0, x1, z0, z1 } = hull(shipPose(progress, lane).position);
+        expect(x0).toBeGreaterThan(RIVER.x0);
+        expect(x1).toBeLessThan(RIVER.x1);
+        expect(z0).toBeGreaterThan(Math.max(RIVER.z0, SITE.z1));
+        expect(z1).toBeLessThan(RIVER.z1);
+      }
+    }
+  });
+
+  it("sails downstream as the voyage goes on", () => {
+    const xs = [0, 0.25, 0.5, 0.75, 1].map((p) => shipPose(p, 0).position[0]);
+    for (let i = 1; i < xs.length; i++) expect(xs[i]).toBeGreaterThan(xs[i - 1]);
+  });
+
+  it("never has two of the seeded ships at sea overlapping", () => {
+    const ships = onTheWater(generateSeed()).map((v) => hull(shipPose(v.progress, Number.parseInt(v.voyage) % 2).position));
+    expect(ships.length).toBeGreaterThan(1);
+    for (let i = 0; i < ships.length; i++) {
+      for (let j = i + 1; j < ships.length; j++) {
+        const [a, b] = [ships[i], ships[j]];
+        expect(a.x0 < b.x1 && b.x0 < a.x1 && a.z0 < b.z1 && b.z0 < a.z1, `ships ${i} and ${j}`).toBe(false);
+      }
+    }
   });
 });

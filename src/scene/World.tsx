@@ -11,6 +11,7 @@ import { Forklift } from "./Forklift";
 import { SITE } from "./layout";
 import { PALETTE } from "./palette";
 import { ReceivingSlots } from "./ReceivingSlots";
+import { River, Ships } from "./Ships";
 import { CLICK_TOLERANCE, Vaults } from "./Vaults";
 import { OVERVIEW_VIEW } from "./views";
 import { Yard } from "./Yard";
@@ -23,6 +24,7 @@ const SITE_CENTRE = [(SITE.x0 + SITE.x1) / 2, 0, (SITE.z0 + SITE.z1) / 2] as con
  */
 export default function World({ onReady }: { onReady: () => void }) {
   const selectVault = useDepot((s) => s.selectVault);
+  const select = useDepot((s) => s.select);
   const pointerDown = useRef({ x: 0, y: 0 });
   // The sun aims at the middle of the site so its shadow box covers depot, yard and bay alike.
   const [sunTarget] = useState(() => {
@@ -43,7 +45,9 @@ export default function World({ onReady }: { onReady: () => void }) {
       onPointerMissed={(e) => {
         // A drag that orbits the camera is not a click on empty space.
         const moved = Math.hypot(e.clientX - pointerDown.current.x, e.clientY - pointerDown.current.y);
-        if (moved <= CLICK_TOLERANCE) selectVault(null);
+        if (moved > CLICK_TOLERANCE) return;
+        selectVault(null);
+        select(null);
       }}
     >
       <color attach="background" args={[PALETTE.canvas]} />
@@ -67,6 +71,8 @@ export default function World({ onReady }: { onReady: () => void }) {
       <Yard />
       <ContainerBay />
       <Forklift />
+      <River />
+      <Ships />
       <CameraRig />
     </Canvas>
   );

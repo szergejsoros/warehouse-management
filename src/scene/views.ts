@@ -17,10 +17,10 @@ const VIEWS: Record<Preset, View> = {
   warehouse: { position: [52, 36, 56], target: [20, 0, 14] },
   /** The loading docks and truck parking. */
   yard: { position: [90, 46, 64], target: [55, 0, 14] },
-  /** Close on the two open containers, framed high enough to clear the Load Planner card. */
-  "load-planner": { position: [71.5, 28, 71], target: [57.5, 1, 37] },
-  /** Out through the gate and down the road towards London Gateway. */
-  sea: { position: [104, 30, 86], target: [62, 0, 50] },
+  /** Close on the four containers in the bay, framed to the right of the Load Planner card. */
+  "load-planner": { position: [70, 34, 72], target: [53, 1, 33] },
+  /** Over the road onto the river at the London end, where the latest sailings head out towards Sydney. */
+  sea: { position: [32, 62, 160], target: [26, -1, 78] },
 };
 
 export const OVERVIEW_VIEW = VIEWS.overview;

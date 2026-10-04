@@ -10,11 +10,13 @@ import { Block } from "./Block";
 import { Label } from "./Label";
 import { CONTAINER, CONTAINER_SPOTS, containerFootprint, containerVaultPosition, VAULT_SIZE, type Vec3 } from "./layout";
 import { CONTAINER_COLOUR, PALETTE, SELECTED_COLOUR, TINT_COLOUR } from "./palette";
+import { SelectionMarker, useIsSelected, useSelectable } from "./SelectionMarker";
 import { StaticInstances } from "./StaticInstances";
 
 const { length: L, width: W, height: H, floor: FLOOR } = CONTAINER;
 const SKIN = 0.06;
-const PAD_MARGIN = 3;
+/** The pad runs a little past the boxes: further at the ends, where the forklift turns, than along their sides. */
+const PAD_MARGIN = { x: 3, z: 2 };
 
 /** Vaults stand in a container side-on: their width across it, their depth along it. */
 const VAULT_BOX: Vec3 = [VAULT_SIZE.depth, VAULT_SIZE.height, VAULT_SIZE.width];
@@ -77,6 +79,27 @@ function ContainerVault({ position, loaded }: { position: Vec3; loaded: boolean 
   );
 }
 
+/**
+ * The click target for the container on `spot`: an invisible box over it, so
+ * a click anywhere on the box (walls, vaults or the open floor) selects it,
+ * and its selection marker.
+ */
+function SelectableContainer({ id, spot }: { id: string; spot: number }) {
+  const selection = useMemo(() => ({ kind: "container" as const, containerId: id }), [id]);
+  const selected = useIsSelected(selection);
+  const handlers = useSelectable(selection);
+  const [x, z] = CONTAINER_SPOTS[spot];
+  return (
+    <group position={[x, 0, z]}>
+      <mesh position={[0, (FLOOR + H) / 2, 0]} {...handlers}>
+        <boxGeometry args={[L, FLOOR + H, W]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
+      {selected && <SelectionMarker selection={selection} footprint={[L, W]} height={FLOOR + H + 1} />}
+    </group>
+  );
+}
+
 /** An outline around the container on `spot`, for the one picked in search. */
 function Highlight({ spot }: { spot: number }) {
   const [x, z] = CONTAINER_SPOTS[spot];
@@ -90,7 +113,7 @@ function Highlight({ spot }: { spot: number }) {
 }
 
 /**
- * The container loading bay: the next two sailings' containers, with their
+ * The container loading bay: the next four sailings' containers, with their
  * planned and loaded vaults (PRD §5). While the forklift is loading, it draws
  * the vaults it moves.
  */
@@ -98,6 +121,8 @@ export function ContainerBay() {
   const depot = useDepot((s) => s.depot);
   const flyTo = useDepot((s) => s.ui.flyTo);
   const loading = useDepot((s) => s.ui.loading);
+  // A selected container's info tag takes the place of its label.
+  const selectedId = useDepot((s) => (s.ui.selected?.kind === "container" ? s.ui.selected.containerId : null));
   const highlighted = flyTo?.target.kind === "container" ? flyTo.target.containerId : null;
   const bay = useMemo(
     () =>
@@ -113,10 +138,10 @@ export function ContainerBay() {
   );
 
   const pad = {
-    x0: containerFootprint(0).x0 - PAD_MARGIN,
-    x1: containerFootprint(0).x1 + PAD_MARGIN,
-    z0: Math.min(...CONTAINER_SPOTS.map((_, i) => containerFootprint(i).z0)) - PAD_MARGIN,
-    z1: Math.max(...CONTAINER_SPOTS.map((_, i) => containerFootprint(i).z1)) + PAD_MARGIN,
+    x0: containerFootprint(0).x0 - PAD_MARGIN.x,
+    x1: containerFootprint(0).x1 + PAD_MARGIN.x,
+    z0: Math.min(...CONTAINER_SPOTS.map((_, i) => containerFootprint(i).z0)) - PAD_MARGIN.z,
+    z1: Math.max(...CONTAINER_SPOTS.map((_, i) => containerFootprint(i).z1)) + PAD_MARGIN.z,
   };
 
   return (
@@ -133,6 +158,7 @@ export function ContainerBay() {
         const label = status === "open" ? `${Math.round(fillPct)}%` : CONTAINER_STATUS_LABEL[status];
         return (
           <group key={id}>
+            <SelectableContainer id={id} spot={spot} />
             <OpenContainer spot={spot} color={CONTAINER_COLOUR[spot]} sealed={status !== "open" && !beingLoaded} />
             {id === highlighted && <Highlight spot={spot} />}
             {positions.map(
@@ -146,7 +172,7 @@ export function ContainerBay() {
                   />
                 ),
             )}
-            <Label text={`${id} · ${label}`} position={[x, FLOOR + H + 1.2, z]} />
+            {id !== selectedId && <Label text={`${id} · ${label}`} position={[x, FLOOR + H + 1.2, z]} />}
           </group>
         );
       })}

@@ -20,6 +20,7 @@ import type { SearchTarget } from "@/domain/search";
 import { advance, type SimEvent } from "@/domain/sim";
 import type { CrewId, DepotState, SimTime, TruckId } from "@/domain/types";
 import type { VaultColourMode } from "@/domain/warehouse";
+import type { Selection } from "@/ui/selection";
 
 /** Bump the version when `DepotState` changes shape; older saves are re-seeded. */
 const STORAGE_VERSION = 2;
@@ -73,6 +74,8 @@ export interface DepotStore {
     plannerContainerId: string | null;
     /** The Load & seal the forklift is playing out; a new object on every seal, null once it is done. */
     loading: Loading | null;
+    /** The ship, container, truck or forklift clicked in 3D, ringed with its info tag. */
+    selected: Selection | null;
   };
   clock: { playing: boolean; speed: SimSpeed };
   /** Flies to a camera preset, closing any panel. */
@@ -110,6 +113,8 @@ export interface DepotStore {
   confirmReceiving: () => boolean;
   cancelReceiving: () => void;
   selectPlannerContainer: (containerId: string) => void;
+  /** Rings a ship, container, truck or forklift clicked in 3D; a container also becomes the Load Planner's tab. Null clears it. */
+  select: (selection: Selection | null) => void;
   /** Load Planner (PRD §6.3): tops a container up with the oldest ready jobs that fit. */
   suggestLoad: (containerId: string) => boolean;
   /** Drops a job on a container, from the ready list or the other container; false if it can't go there. */
@@ -144,6 +149,7 @@ const INITIAL_UI: DepotStore["ui"] = {
   arrival: null,
   plannerContainerId: null,
   loading: null,
+  selected: null,
 };
 
 /** What is saved: the depot, and the clock speed. The clock always reopens paused. */
@@ -267,6 +273,14 @@ export function createDepotStore(storage: StateStorage) {
           },
           cancelReceiving: () => set((s) => ({ ui: { ...s.ui, receiving: null } })),
           selectPlannerContainer: (containerId) => set((s) => ({ ui: { ...s.ui, plannerContainerId: containerId } })),
+          select: (selected) =>
+            set((s) => ({
+              ui: {
+                ...s.ui,
+                selected,
+                plannerContainerId: selected?.kind === "container" ? selected.containerId : s.ui.plannerContainerId,
+              },
+            })),
           suggestLoad: (containerId) => edit((d) => suggestLoad(d, containerId)),
           allocateJob: (jobRef, containerId) => edit((d) => allocateJob(d, jobRef, containerId)),
           releaseJob: (jobRef) => edit((d) => releaseJob(d, jobRef)),
@@ -309,7 +323,7 @@ export function createDepotStore(storage: StateStorage) {
           },
           skipDay: () => get().advanceClock(24 * 60),
           resetDemo: () =>
-            set((s) => ({ depot: generateSeed(), clock: INITIAL_CLOCK, ui: { ...s.ui, selectedVaultId: null, receiving: null, arrival: null, loading: null } })),
+            set((s) => ({ depot: generateSeed(), clock: INITIAL_CLOCK, ui: { ...s.ui, selectedVaultId: null, receiving: null, arrival: null, loading: null, selected: null } })),
         };
       },
       {

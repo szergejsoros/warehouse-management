@@ -26,6 +26,11 @@ export const PALETTE = {
   dockFree: "#8bcb2e",
   dockBusy: "#f58a3c",
   barrier: "#ee4b4b",
+  water: "#bfd2ef",
+  waterDeep: "#a9c2ea",
+  hull: "#5653c9",
+  hullBand: "#ffffff",
+  bridgeGlass: "#3d4060",
 };
 
 /** Vault colours, shared by the 3D vaults and the legend so they always agree. WebGL needs literal hex, not CSS tokens. */
@@ -36,13 +41,23 @@ export const TINT_COLOUR: Record<VaultTint, string> = {
   quarantine: "#ee4b4b",
   "next-sailing": "#8e8cf5",
   "following-sailing": "#69c3f2",
+  "third-sailing": "#f2a65a",
+  "fourth-sailing": "#4fbf9f",
 };
 
 /** Containers take their sailing's colour from the "by sailing" vault key, so the bay and racks agree. */
-export const CONTAINER_COLOUR = [TINT_COLOUR["next-sailing"], TINT_COLOUR["following-sailing"]] as const;
+export const CONTAINER_COLOUR = [
+  TINT_COLOUR["next-sailing"],
+  TINT_COLOUR["following-sailing"],
+  TINT_COLOUR["third-sailing"],
+  TINT_COLOUR["fourth-sailing"],
+] as const;
 
 /** The halo around allocated vaults in the racks: a lighter take on the allocated tint. */
 export const GLOW_COLOUR = "#7fd4ff";
 
 /** The clicked vault's job stands out in deep indigo. */
 export const SELECTED_COLOUR = "#3a38a8";
+
+/** The strategy-game selection ring and its info tag's accent: a brighter take on the periwinkle trim. */
+export const SELECTION_COLOUR = "#6b63ff";

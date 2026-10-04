@@ -2,10 +2,11 @@
 
 import { Truck as TruckIcon, Users, Warehouse } from "lucide-react";
 import { useMemo } from "react";
-import { crewsToday, dockStatus, isAway, trucksToday, type Run, type TruckPhase, type TruckToday } from "@/domain/fleet";
+import { crewsToday, dockStatus, isAway, trucksToday, type Run, type TruckToday } from "@/domain/fleet";
 import { useDepot } from "@/store/provider";
 import { formatNumber, formatSimDay, formatSimTime, plural } from "../format";
 import { Card, CardTitle } from "../primitives/Card";
+import { whereabouts } from "../selection";
 
 /** The floating cards of the Yard / Fleet preset (PRD §5). */
 export function YardCards() {
@@ -29,24 +30,6 @@ const timeWindow = (r: Run) => `${formatSimTime(r.start)}–${formatSimTime(r.en
 /** Truck icon: solid while away on a collection, tinted with runs still to do today, grey otherwise. */
 const truckIconTone = (truck: TruckToday) =>
   isAway(truck.phase) ? "bg-accent text-white" : truck.runs.length ? "bg-accent-soft text-accent" : "bg-canvas text-muted";
-
-/** Where the truck is, in step with the 3D trip. */
-function whereabouts(phase: TruckPhase): string {
-  switch (phase.kind) {
-    case "in-yard":
-      return "In the yard";
-    case "leaving":
-      return "Leaving the yard";
-    case "out":
-      return `Out · back ${formatSimTime(phase.run.end)}`;
-    case "returning":
-      return "Returning";
-    case "at-dock":
-      return `Unloading at dock ${phase.dock}`;
-    case "reparking":
-      return "Parking";
-  }
-}
 
 /** Each truck's collections today with the crew on it, then which crews are rostered or free. */
 function TrucksAndCrewsCard() {

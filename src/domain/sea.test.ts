@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { generateSeed } from "@/data/seed";
-import { onTheWater, routePosition, ROUTE_PORTS } from "./sea";
+import { onTheWater, routePosition, ROUTE_PORTS, trackedShips } from "./sea";
 import { DAY, HOUR } from "./time";
 
 const seed = generateSeed();
@@ -29,6 +29,18 @@ describe("onTheWater on the seed scenario", () => {
   it("drops a container once it has arrived", () => {
     const later = { ...seed, simTime: Date.UTC(2026, 9, 14) };
     expect(onTheWater(later).map((s) => s.containerId)).not.toContain("GRXU-411");
+  });
+});
+
+describe("trackedShips", () => {
+  it("follows the 3 latest sailings, nearest arrival first", () => {
+    expect(trackedShips(seed).map((s) => s.containerId)).toEqual(["GRXU-414", "GRXU-415", "GRXU-416"]);
+  });
+
+  it("follows every ship when fewer are at sea", () => {
+    const [first] = seed.containers.filter((c) => c.status === "sailed");
+    const one = { ...seed, containers: [first] };
+    expect(trackedShips(one).map((s) => s.containerId)).toEqual([first.id]);
   });
 });
 

@@ -361,10 +361,10 @@ export function generateSeed(): DepotState {
     addSurveyedJob("booked", decimal(10, 30), null, SIM_START - int(1, 5) * DAY - int(1, 8) * HOUR);
   }
 
-  // ── Upcoming sailings: cut-off Wed 7 Oct 13:00 and Wed 14 Oct 13:00 ──────────
-  const [next, following] = [weeklySailing(at(5, 13)), weeklySailing(at(12, 13))];
-  sailings.push(next, following);
-  containers.push(container40HC("GRXU-401", next.id, "open"), container40HC("GRXU-402", following.id, "open"));
+  // ── Upcoming sailings: the next four weekly sailings, cut-off Wed 7 Oct 13:00 onwards ──
+  const upcoming = [5, 12, 19, 26].map((day) => weeklySailing(at(day, 13)));
+  sailings.push(...upcoming);
+  containers.push(...upcoming.map((s, i) => container40HC(`GRXU-${401 + i}`, s.id, "open")));
 
   return {
     site: { code: "LDN-01", name: "Park Royal" },

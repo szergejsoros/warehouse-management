@@ -50,7 +50,15 @@ export function inboundAtDock(state: DepotState): DockJob[] {
 /** How the 3D vaults are coloured (Warehouse preset toggle). */
 export type VaultColourMode = "status" | "sailing";
 
-export type VaultTint = "stored" | "allocated" | "quarantine" | "next-sailing" | "following-sailing" | "unallocated";
+export type VaultTint =
+  | "stored"
+  | "allocated"
+  | "quarantine"
+  | "next-sailing"
+  | "following-sailing"
+  | "third-sailing"
+  | "fourth-sailing"
+  | "unallocated";
 
 export interface StoredVault {
   id: string;
@@ -61,9 +69,9 @@ export interface StoredVault {
   glow: boolean;
 }
 
-const SAILING_TINTS = ["next-sailing", "following-sailing"] as const;
+const SAILING_TINTS = ["next-sailing", "following-sailing", "third-sailing", "fourth-sailing"] as const;
 
-/** The next two sailings' containers, with the colour their vaults show "by sailing". */
+/** The next four sailings' containers, with the colour their vaults show "by sailing". */
 const sailingTints = (state: DepotState) =>
   upcomingContainers(state)
     .slice(0, SAILING_TINTS.length)
@@ -93,7 +101,7 @@ export function storedVaults(state: DepotState, mode: VaultColourMode): StoredVa
 export interface LegendEntry {
   tint: VaultTint;
   count: number;
-  /** For the next and following sailing: the container the colour stands for. */
+  /** For each of the next four sailings: the container the colour stands for. */
   containerId?: string;
   sailsAt?: SimTime;
 }
